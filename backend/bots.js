@@ -11,16 +11,36 @@ const SKILLS = {
 const SKILL_VALUES = Object.keys(SKILLS);
 const FALLBACK_CLUES = ['THING', 'SOMETHING', 'STUFF', 'OBJECT', 'ITEM'];
 
-const clueToWords = new Map();
+// clue -> Map(board word -> link weight). The hand-made table's links weigh 1;
+// the wide table (bot-associations-wide.js) rates every link: obvious 1, clear
+// 0.9, weak 0.6, and its fourth tier removes hand-made links rated wrong.
+const WIDE = require('./bot-associations-wide');
+const clueLinks = new Map();
 const wordToClues = new Map();
+function link(clue, word, weight) {
+  if (!clueLinks.has(clue)) clueLinks.set(clue, new Map());
+  if (weight > 0) clueLinks.get(clue).set(word, weight);
+  else clueLinks.get(clue).delete(word);
+}
 for (const [clue, list] of Object.entries(ASSOCIATIONS)) {
-  const words = list.split(' ').map((word) => word.toUpperCase());
-  clueToWords.set(clue.toUpperCase(), new Set(words));
-  for (const word of words) {
+  for (const word of list.split(' ')) link(clue.toUpperCase(), word.toUpperCase(), 1);
+}
+const TIER_WEIGHTS = [1, 0.9, 0.75, 0];
+for (const [clue, tiers] of Object.entries(WIDE.LINKS)) {
+  tiers.split('|').forEach((tier, i) => {
+    for (const word of tier.split(' ').filter(Boolean)) link(clue.toUpperCase(), word.toUpperCase(), TIER_WEIGHTS[i]);
+  });
+}
+for (const [clue, links] of clueLinks) {
+  if (!links.size) { clueLinks.delete(clue); continue; }
+  for (const word of links.keys()) {
     if (!wordToClues.has(word)) wordToClues.set(word, new Set());
-    wordToClues.get(word).add(clue.toUpperCase());
+    wordToClues.get(word).add(clue);
   }
 }
+// Words a bot spymaster may say: common clues with a clean Turkish name.
+const RARE = new Set(WIDE.RARE.filter((clue) => !ASSOCIATIONS[clue]).map((clue) => clue.toUpperCase()));
+const clueToWords = new Map([...clueLinks].map(([clue, links]) => [clue, new Set(links.keys())]));
 
 function hash32(text) {
   let h = 0x811c9dc5;
@@ -89,13 +109,30 @@ function turkishOf(word) {
   const key = String(word || '').toLowerCase();
   return CLUES_TR[key] || WORDS_TR[key] || null;
 }
-function sameFamilyTr(a, b) {
-  return Boolean(a && b) && sameFamily(trLower(a), trLower(b));
+// The Turkish name of a clue or board word, lowered for comparison (memoised).
+const trKeys = new Map();
+function trKey(word) {
+  let key = trKeys.get(word);
+  if (key === undefined) { key = trLower(turkishOf(word) || ''); trKeys.set(word, key); }
+  return key;
 }
 
-function clueVariants(raw) {
+// Readings of a clue, memoised: as typed, English stems, and (for a person's
+// clue) the English words a Turkish clue can mean.
+const variantCache = new Map();
+function clueVariants(raw, turkish = true) {
+  const key = `${turkish ? 1 : 0}${raw}`;
+  let cached = variantCache.get(key);
+  if (!cached) {
+    cached = computeVariants(raw, turkish);
+    if (variantCache.size > 20000) variantCache.clear();
+    variantCache.set(key, cached);
+  }
+  return cached;
+}
+function computeVariants(raw, turkish) {
   const word = String(raw || '').normalize('NFC').toUpperCase().replace(/[^A-Z]/g, '');
-  const variants = new Set([word, ...turkishReadings(raw)]);
+  const variants = new Set([word, ...(turkish ? turkishReadings(raw) : [])]);
   for (const suffix of ['S', 'ES', 'ING', 'ED', 'ER', 'Y', 'IES']) {
     if (word.length > suffix.length + 2 && word.endsWith(suffix)) variants.add(word.slice(0, -suffix.length));
   }
@@ -108,23 +145,22 @@ function stemMatch(a, b) {
 }
 
 // How strongly a hint points at a board word, from 0 to 1. Direct table links
-// score 1; a hint that is itself a board-vocabulary word scores by the clues it
-// shares with the card (co-occurrence); a clue whose targets share a clue with
-// the card is a faint second-hand link.
-function relatedness(hint, word) {
+// score their weight; a hint that is itself a board-vocabulary word scores by
+// the clues it shares with the card (co-occurrence); a shared stem scores 0.6.
+function relatedness(hint, word, turkish = true) {
   let best = 0;
-  for (const variant of clueVariants(hint)) {
-    if (clueToWords.get(variant)?.has(word)) return 1;
+  for (const variant of clueVariants(hint, turkish)) {
+    const direct = clueLinks.get(variant)?.get(word);
+    if (direct) { best = Math.max(best, direct); if (direct >= 1) return 1; continue; }
     if (variant === word) continue;
     const wordClues = wordToClues.get(word) || new Set();
     if (wordToClues.has(variant)) {
+      // A board-vocabulary word as the clue: how much the two words' clue sets
+      // overlap (cosine), so two words people describe alike read as linked.
+      const variantClues = wordToClues.get(variant);
       let shared = 0;
-      for (const clue of wordToClues.get(variant)) if (wordClues.has(clue)) shared += 1;
-      if (shared) best = Math.max(best, Math.min(0.8, 0.4 + 0.15 * shared));
-    } else if (clueToWords.has(variant)) {
-      for (const target of clueToWords.get(variant)) {
-        if ([...wordToClues.get(target)].some((clue) => clue !== variant && wordClues.has(clue))) { best = Math.max(best, 0.2); break; }
-      }
+      for (const clue of variantClues) if (wordClues.has(clue)) shared += 1;
+      if (shared) best = Math.max(best, Math.min(0.8, 0.2 + 1.5 * shared / Math.sqrt(variantClues.size * wordClues.size)));
     }
     if (variant.length >= 3 && stemMatch(variant, word)) best = Math.max(best, 0.6);
   }
@@ -140,14 +176,34 @@ function skillOf(bot) {
 // cached per (clue, vocabulary word), lazily.
 const VOCAB = [...wordToClues.keys()];
 const VOCAB_INDEX = new Map(VOCAB.map((word, index) => [word, index]));
-const CANDIDATES = [...new Set([...clueToWords.keys(), ...VOCAB])];
+const CANDIDATES = [...new Set([...clueToWords.keys(), ...VOCAB])].filter((clue) => !RARE.has(clue));
+const CANDIDATE_SET = new Set(CANDIDATES);
+// Only clues that can point at one of the team's cards are worth rating: the
+// clues linked to those cards, and board-vocabulary words that share a clue
+// with one of them (they read by co-occurrence).
+const vocabNear = new Map();
+function candidatesFor(cards) {
+  const found = new Set();
+  for (const card of cards) {
+    for (const clue of wordToClues.get(card.word) || []) if (CANDIDATE_SET.has(clue)) found.add(clue);
+    let near = vocabNear.get(card.word);
+    if (!near) {
+      near = new Set();
+      for (const clue of wordToClues.get(card.word) || []) for (const word of clueToWords.get(clue) || []) if (word !== card.word && CANDIDATE_SET.has(word)) near.add(word);
+      vocabNear.set(card.word, near);
+    }
+    for (const word of near) found.add(word);
+  }
+  return [...found].sort();
+}
 const relRows = new Map();
 function cachedRelatedness(clue, word) {
   const index = VOCAB_INDEX.get(word);
-  if (index === undefined) return relatedness(clue, word);
+  // Bot clues are English table keys: no Turkish readings needed.
+  if (index === undefined) return relatedness(clue, word, false);
   let row = relRows.get(clue);
   if (!row) { row = new Float32Array(VOCAB.length).fill(-1); relRows.set(clue, row); }
-  if (row[index] < 0) row[index] = relatedness(clue, word);
+  if (row[index] < 0) row[index] = relatedness(clue, word, false);
   return row[index];
 }
 
@@ -159,8 +215,9 @@ function perceived(bot, game, clue, word, skill) {
   return knows(bot, game.id, clue, word, skill.know) ? rel : rel * 0.2;
 }
 
-const STRONG = 0.65; // a target must be at least this clearly linked
+const STRONG = 0.75; // a target must be at least this clearly linked
 const MARGIN = 0.12; // other cards this close to the weakest target are threats
+const CLEAR = 0.85; // links at least this strong are clear to most players
 
 // A spymaster's clue. For every candidate it counts the team's cards the clue
 // clearly points at, then checks which other cards an operative could confuse
@@ -173,13 +230,19 @@ function chooseClue(game, bot, rng = Math.random) {
   const open = game.board.filter((card) => !card.revealed);
   // A clue may not share a family with an open card in English or in Turkish
   // (the Turkish screen shows Turkish words and the Turkish clue).
-  const openTr = open.map((card) => turkishOf(card.word));
-  const forbidden = (clue) => open.some((card, i) => sameFamily(clue, card.word) || sameFamilyTr(turkishOf(clue), openTr[i]));
-  const given = new Map();
-  for (const entry of game.history) if (entry.type === 'hint' && entry.team === team) given.set(entry.word.toUpperCase(), (given.get(entry.word.toUpperCase()) || 0) + 1);
+  const openTr = open.map((card) => trKey(card.word));
+  const forbidden = (clue) => {
+    const clueTr = trKey(clue);
+    return open.some((card, i) => sameFamily(clue, card.word) || (clueTr && openTr[i] && sameFamily(clueTr, openTr[i])));
+  };
+  // Earlier clues of this team, so a clue (or its plural, VEGETABLE after
+  // VEGETABLES) is not said again.
+  const said = game.history.filter((entry) => entry.type === 'hint' && entry.team === team).map((entry) => String(entry.word).toUpperCase());
+  const repeats = (clue) => said.filter((word) => word === clue || sameFamily(word, clue)).length;
+  const ownOpen = open.filter((card) => card.color === team);
   const rate = (risk) => {
     const options = [];
-    for (const clue of CANDIDATES) {
+    for (const clue of candidatesFor(ownOpen)) {
       const rels = [];
       for (const card of open) {
         const rel = perceived(bot, game, clue, card.word, skill);
@@ -187,9 +250,14 @@ function chooseClue(game, bot, rng = Math.random) {
       }
       const own = rels.filter((r) => r.card.color === team && r.rel >= STRONG).sort((a, b) => b.rel - a.rel);
       if (!own.length || forbidden(clue)) continue;
+      const repeated = said.length ? repeats(clue) : 0;
       let best = null;
       for (let n = 1; n <= Math.min(own.length, skill.maxCount); n += 1) {
         const weakest = own[n - 1].rel;
+        // Weak links (a stretch for many players) never carry a clue: at most
+        // one per clue, beside at least one clear link.
+        const weak = own.slice(0, n).filter((r) => r.rel < CLEAR).length;
+        if (weak > 1 || weak === n && n > 1) break;
         let opp = 0, neutral = 0, assassin = 0;
         for (const r of rels) {
           if (r.card.color === team || r.rel < weakest - MARGIN) continue;
@@ -202,7 +270,7 @@ function chooseClue(game, bot, rng = Math.random) {
         const penalty = risk === 'reckless'
           ? assassin * 1.5 + opp * 0.5 + neutral * 0.25
           : assassin * 5 + opp * 1.2 + neutral * 0.6;
-        const score = n - penalty + 0.4 * (weakest - STRONG) - 0.9 * (given.get(clue) || 0);
+        const score = n - penalty + 0.4 * (weakest - STRONG) - 0.35 * weak - 1.2 * repeated;
         if (!best || score > best.score) best = { clue, count: n, score };
       }
       if (best) options.push(best);
@@ -279,10 +347,10 @@ function suggestion(game, bot, rng) {
 // operative first marks the card it is about to pick (so people can follow
 // along), then reveals it; stopping after the last guess takes a beat too.
 const PACE = {
-  hint: [4500, 8500],
-  perCount: 600,
-  aim: [1600, 2800],
-  reveal: [1100, 1900],
+  hint: [3500, 6000],
+  perCount: 450,
+  aim: [1300, 2200],
+  reveal: [1000, 1500],
 };
 
 // Plays every bot seat (Play party seats and bots a host added to a room):
@@ -426,4 +494,6 @@ function createBotDriver(ctx, { delayScale = 1, deferMs = 20_000, rng = Math.ran
   };
 }
 
-module.exports = { SKILLS, SKILL_VALUES, PACE, turkishReadings, turkishOf, trLower, WORDS_TR, createBotDriver, chooseClue, chooseGuess, relatedness, sameFamily, clueToWords, wordToClues };
+const sayable = (clue) => !RARE.has(String(clue).toUpperCase());
+
+module.exports = { sayable, SKILLS, SKILL_VALUES, PACE, turkishReadings, turkishOf, trLower, WORDS_TR, createBotDriver, chooseClue, chooseGuess, relatedness, sameFamily, clueToWords, wordToClues };

@@ -3,7 +3,10 @@ const assert = require('node:assert/strict');
 const words = require('../backend/words');
 const associations = require('../backend/bot-associations');
 const { createGameState, mulberry32, resolveGuess, advanceTurn } = require('../backend/game-engine');
-const { chooseClue, chooseGuess, relatedness, sameFamily, clueToWords } = require('../backend/bots');
+const { chooseClue, chooseGuess, relatedness, sameFamily, clueToWords, sayable } = require('../backend/bots');
+const WIDE = require('../backend/bot-associations-wide');
+const CLUES_TR = require('../backend/clues-tr.json');
+const WORDS_TR = require('../backend/words-tr.json');
 
 test('association table only links real board words and covers every one', () => {
   const vocab = new Set(words.map((word) => word.toUpperCase()));
@@ -16,9 +19,50 @@ test('association table only links real board words and covers every one', () =>
   assert.deepEqual([...vocab].filter((word) => !covered.has(word)), []);
 });
 
+test('the wide table links only board words, never with a board word as the clue', () => {
+  const vocab = new Set(words.map((word) => word.toUpperCase()));
+  let links = 0;
+  for (const [clue, tiers] of Object.entries(WIDE.LINKS)) {
+    assert.match(clue, /^[a-z]+$/, clue);
+    assert.equal(vocab.has(clue.toUpperCase()), false, `${clue} is a board word`);
+    const groups = tiers.split('|');
+    assert.ok(groups.length <= 4, clue);
+    for (const word of groups.join(' ').split(' ').filter(Boolean)) {
+      assert.ok(vocab.has(word.toUpperCase()), `${clue}: ${word}`);
+      assert.equal(sameFamily(clue.toUpperCase(), word.toUpperCase()), false, `${clue} shares a family with ${word}`);
+      links += 1;
+    }
+  }
+  // Dense enough for two-word clues: on average far more than the 5 links a word had.
+  assert.ok(links / vocab.size > 25, `${(links / vocab.size).toFixed(1)} links per board word`);
+});
+
+test('every clue a bot may say has a Turkish name that is not a board word', () => {
+  const boardTr = new Set(Object.values(WORDS_TR).map((tr) => tr.toLocaleLowerCase('tr-TR')));
+  const said = [...clueToWords.keys()].filter(sayable);
+  assert.ok(said.length > 2500, `${said.length} sayable clues`);
+  for (const clue of said) {
+    const key = clue.toLowerCase();
+    const tr = CLUES_TR[key] || WORDS_TR[key];
+    assert.ok(tr, `${clue} has no Turkish name`);
+    if (!WORDS_TR[key]) assert.equal(boardTr.has(tr.toLocaleLowerCase('tr-TR')), false, `${clue} reads as a board word`);
+  }
+});
+
+test('a clue is chosen in well under a frame budget once warm', () => {
+  const rng = mulberry32(11);
+  for (let seed = 1; seed <= 4; seed += 1) chooseClue(createGameState({ seed }), { sessionId: `w${seed}`, team: 'red', skill: 'normal' }, rng);
+  // CPU time, not wall time: other test files run alongside on a shared machine.
+  const started = process.cpuUsage();
+  for (let seed = 5; seed <= 14; seed += 1) chooseClue(createGameState({ seed }), { sessionId: `t${seed}`, team: 'blue', skill: 'hard' }, rng);
+  const used = process.cpuUsage(started);
+  assert.ok((used.user + used.system) / 1000 / 10 < 120, `a clue took ${((used.user + used.system) / 10000).toFixed(0)} ms of CPU`);
+});
+
 test('relatedness understands table links, plurals, co-occurrence and unknown clues', () => {
-  assert.equal(relatedness('animal', 'DOG'), 1);
-  assert.equal(relatedness('Animals', 'DOG'), 1);
+  assert.ok(relatedness('animal', 'DOG') >= 0.9);
+  assert.ok(relatedness('Animals', 'DOG') >= 0.9);
+  assert.equal(relatedness('baseball', 'GLOVE'), 1);
   assert.ok(relatedness('dog', 'WOLF') > 0.3);
   assert.ok(relatedness('puppies', 'DOG') > 0.3 || relatedness('dogs', 'DOG') > 0.3);
   assert.equal(relatedness('xyzzy', 'DOG'), 0);
