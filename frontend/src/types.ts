@@ -40,6 +40,8 @@ export interface RoomView {
   mode: RoomMode;
   modeConfig: ModeConfig;
   match: MatchInfo | null;
+  botSkill?: 'easy' | 'normal' | 'hard' | null;
+  tally?: { red: number; blue: number } | null;
   chatMessages: ChatMessage[];
 }
 
@@ -92,6 +94,8 @@ export interface HintView {
   team: Team;
   by: string;
   at: number;
+  bot?: boolean;
+  tr?: string;
 }
 
 export interface PhaseTimer {
@@ -117,6 +121,8 @@ export interface HintHistoryEntry {
   word: string;
   count: number;
   at: number;
+  bot?: boolean;
+  tr?: string;
 }
 
 export interface TurnEndHistoryEntry {

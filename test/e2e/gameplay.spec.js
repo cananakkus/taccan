@@ -6,7 +6,8 @@ let ctx;
 let origin;
 const clients = [];
 test.beforeAll(async () => {
-  ctx = createApp({ corsOrigin: '*', restoreState: false });
+  // These flows seat every role by hand; redo.spec.js covers the start filling seats with bots.
+  ctx = createApp({ corsOrigin: '*', restoreState: false, fillBots: false });
   await new Promise(resolve => ctx.httpServer.listen(0, '127.0.0.1', resolve));
   origin = `http://127.0.0.1:${ctx.httpServer.address().port}`;
 });
@@ -49,6 +50,12 @@ async function openPlayer(browser, code) {
   return page;
 }
 
+// On phones the rosters live in the players & chat sheet during a game.
+async function openRoster(page) {
+  const button = page.locator('#people-btn');
+  if (await button.isVisible() && !(await page.locator('#room-panel.people-open').count())) await button.click();
+}
+
 async function session(page) {
   return page.evaluate(() => JSON.parse(localStorage.getItem('murmur.session.v1')));
 }
@@ -81,7 +88,7 @@ test('voice sends audio both ways, respects mute, and can rejoin after disconnec
     await expect(host.locator('#voice-noise-btn')).toBeVisible();
     await expect(host.locator('#voice-controls-btn')).toHaveCount(0);
     await expect(host.locator('#voice-peer-list')).toHaveCount(0);
-    await expect(guest.locator('#spectator-list .player-voice')).toHaveCount(1);
+    await expect(guest.locator('#red-team-list .player-voice')).toHaveCount(1);
     await expect(host.locator('.navbar-brand')).toHaveText('MURMUR');
     await guest.locator('#voice-join-btn').click();
     for (const page of [host, guest]) {
@@ -230,6 +237,7 @@ for (const width of [390, 1280]) {
       await emit(operative, 'room:join', { code: room.code, name: 'Operative' });
       await emit(operative, 'team:set', { team: room.game.currentTeam });
       const endingTeam = room.game.currentTeam;
+      await openRoster(first);
       await first.locator(`.team-${endingTeam} .operative-join-target`).click();
       await first.locator('#end-turn-btn').click();
       await expect(first.locator('#confirm-overlay')).toBeHidden();
@@ -252,7 +260,8 @@ for (const width of [390, 1280]) {
         }
 
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-        await page.locator('#chat-input').scrollIntoViewIfNeeded();
+        // Phones: the game needs no scrolling; chat is one tap away in the players sheet.
+        if (width !== 1280) expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1)).toBe(true);
         await expect(page.locator('#voice-join-btn')).toBeInViewport();
       }
       // Team changes must work during an active guessing turn without resetting it.
@@ -260,7 +269,9 @@ for (const width of [390, 1280]) {
       const otherTeam = room.game.currentTeam === 'red' ? 'blue' : 'red';
       const beforeSwitch = JSON.stringify(room.game);
       await expect(second.locator('#manage-roles-btn')).toHaveCount(0);
+      await openRoster(second);
       await expect(second.locator(`.team-${otherTeam} .team-head h3`)).toContainText(otherTeam === 'red' ? 'Red' : 'Blue');
+      await openRoster(second);
       await second.locator(`.team-${otherTeam} .team-player-name`).first().click();
       await expect.poll(() => room.players.get(switchingSession.sessionId).team).toBe(otherTeam);
       await expect.poll(() => room.players.get(switchingSession.sessionId).role).toBe('operative');
@@ -270,11 +281,15 @@ for (const width of [390, 1280]) {
       const vacantTeam = room.game.currentTeam;
       await second.locator(`.clue-slot[data-team="${vacantTeam}"] .spymaster-vacancy`).click();
       await expect.poll(() => room.players.get(switchingSession.sessionId).role).toBe('spymaster');
+      await openRoster(second);
       await expect(second.locator(`.team-${vacantTeam} .team-player-item.is-spymaster`).filter({ hasText: second === host ? 'Host' : 'Guest' })).toBeVisible();
       await expect(second.locator(`.clue-slot[data-team="${vacantTeam}"] .spymaster-vacancy`)).toHaveCount(0);
 
+      await openRoster(second);
       await second.locator(`.team-${room.game.currentTeam} .operative-join-target`).last().click();
+      await openRoster(second);
       await expect(second.locator(`.team-${room.game.currentTeam} .operative-join-target`)).toHaveAttribute('aria-pressed', 'true');
+      await second.keyboard.press('Escape');
       await second.evaluate(() => window.scrollTo(0, 0));
       await expect(second.locator('#submit-guess-btn')).toBeInViewport({ ratio: 1 });
       await expect(second.locator('#guess-section')).not.toContainText('Click a card to mark');
@@ -290,9 +305,11 @@ for (const width of [390, 1280]) {
       await expect(tile.locator('.card-inner')).toHaveCSS('transform', 'none');
       await expect(second.locator(`.status-score.${team}`)).toHaveText(`${remaining - 1} words left`);
       await expect(second.locator('.spectator-btn')).toHaveCount(0);
+      await openRoster(second);
       await second.locator('.spectator-roster .operative-join-target').click();
       await expect.poll(() => room.players.get(switchingSession.sessionId).role).toBe('spectator');
       await expect.poll(() => room.players.get(switchingSession.sessionId).team).toBe('none');
+      await openRoster(second);
       await expect(second.locator('.spectator-roster .operative-join-target')).toHaveAttribute('aria-pressed', 'true');
 
 
@@ -320,7 +337,7 @@ test('small phone keeps Turkish labels, lobby actions, and voice controls access
       expect(rolesFit, `Role controls fit at ${viewport.width} × ${viewport.height}`).toBe(true);
       await expect(page.locator('.lobby-intro')).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true);
-      for (const selector of ['#start-game-btn', '#chat-input', '#spectator-list .team-player-item']) {
+      for (const selector of ['#start-game-btn', '#chat-input', '#red-team-list .team-player-item']) {
         await expect(page.locator(selector)).toBeInViewport({ ratio: 1 });
       }
     }
@@ -345,6 +362,9 @@ test('crowded and uneven teams keep headings, actions and spectators accessible'
   const { code } = await session(host);
   const crowd = [];
   try {
+    // Everyone joins on a team now; the host and the last two watch.
+    await host.locator('.spectator-roster .operative-join-target').click({ force: true });
+    await expect(host.locator('.spectator-roster .operative-join-target')).toHaveAttribute('aria-pressed', 'true');
     for (let i = 0; i < 16; i++) {
       const client = io(origin, { transports: ['websocket'], reconnection: false });
       crowd.push(client); clients.push(client);
@@ -353,7 +373,7 @@ test('crowded and uneven teams keep headings, actions and spectators accessible'
       if (i < 14) {
         await emit(client, 'team:set', { team: i < 10 ? 'red' : 'blue' });
         await emit(client, 'role:set', { role: i === 0 || i === 10 ? 'spymaster' : 'operative' });
-      }
+      } else await emit(client, 'role:set', { role: 'spectator' });
     }
     await expect(host.locator('.spectator-roster .team-head h3')).toHaveText('Spectators');
     await expect(host.locator('.spectator-roster .roster-count')).toHaveText('3');
@@ -484,7 +504,7 @@ test('new invites preserve unrelated sessions and refresh rejoins the chosen roo
     await first.reload();
     await expect(first.locator('#room-panel')).toBeVisible();
     expect(await session(first)).toEqual(joined);
-    await expect(second.locator('.spectator-roster')).toContainText('Host');
+    await expect(second.locator('#sheet-teams .team-player-name', { hasText: 'Host' })).toHaveCount(2);
   } finally {
     await first.close();
     await second.close();
@@ -497,9 +517,11 @@ test('one room action switches between creation and joining, including Enter', a
   const guest = await browser.newPage();
   try {
     await guest.goto(`${origin}/murmur/`);
-    await expect(guest).toHaveTitle('MURMUR');
+    await expect(guest).toHaveTitle(/Murmur/);
     const action = guest.locator('#room-action-btn');
-    await expect(guest.locator('.join-form button')).toHaveCount(1);
+    // One quick-play button (bots) and one room action that creates or joins.
+    await expect(guest.locator('.join-form button')).toHaveCount(2);
+    await expect(guest.locator('#quick-play-btn')).toContainText('Play now');
     await expect(action).toHaveText('Create Room');
     await guest.locator('.code-field').fill('    ');
     await expect(action).toHaveText('Create Room');
@@ -562,18 +584,22 @@ test('positive hints, synchronized guesses, refresh and rematch work through the
     const ownCard = room.game.board.find(card => card.color === team);
     const ownButton = guest.locator('#board > button').nth(ownCard.index);
     const guestId = (await session(guest)).sessionId;
+    // A tap selects and marks the card for the team; Escape lets go of it; the mark follows the selection.
     await ownButton.click();
     await expect.poll(() => room.game.marksByCard[ownCard.index].has(guestId)).toBe(true);
     await expect(ownButton).toHaveClass(/selected-for-guess/);
     await expect(ownButton).toHaveAttribute('aria-pressed', 'true');
-    await ownButton.click();
+    await expect(ownButton.locator('.card-guess-badge')).toBeVisible();
+    await guest.keyboard.press('Escape');
     await expect.poll(() => room.game.marksByCard[ownCard.index].has(guestId)).toBe(false);
     await expect(ownButton).not.toHaveClass(/selected-for-guess/);
     await expect(guest.locator('#submit-guess-btn')).toBeDisabled();
-    await ownButton.dblclick();
-    await expect(ownButton).not.toHaveClass(/selected-for-guess/);
-    expect(room.game.board[ownCard.index].revealed).toBe(false);
+    const otherCard = room.game.board.find(card => card.index !== ownCard.index);
+    await guest.locator('#board > button').nth(otherCard.index).click();
     await ownButton.click();
+    await expect.poll(() => room.game.marksByCard[ownCard.index].has(guestId)).toBe(true);
+    await expect.poll(() => room.game.marksByCard[otherCard.index].has(guestId)).toBe(false);
+    expect(room.game.board[ownCard.index].revealed).toBe(false);
     await expect(ownButton).toHaveClass(/selected-for-guess/);
     await guest.locator('#submit-guess-btn').click();
     for (const page of [host, guest]) await expect(page.locator('#board > button').nth(ownCard.index)).toHaveClass(/revealed/);

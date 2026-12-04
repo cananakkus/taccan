@@ -40,6 +40,7 @@ export function generateDebriefNarrative(
         word: string;
         count: number;
         bot?: boolean;
+        tr?: string;
       };
       turnNumber += 1;
       const teamLabel = hintEntry.team === 'red' ? t('team_red').toUpperCase() : t('team_blue').toUpperCase();
@@ -48,7 +49,7 @@ export function generateDebriefNarrative(
       html += `<p>${t('debrief_hint_entry', {
         agent: agentName,
         team: teamLabel,
-        word: escapeHtml(formatClue(language, { word: String(hintEntry.word || ''), bot: hintEntry.bot })),
+        word: escapeHtml(formatClue(language, { word: String(hintEntry.word || ''), bot: hintEntry.bot, tr: hintEntry.tr })),
         count: hintEntry.count,
         targets: t(hintEntry.count === 1 ? 'debrief_target_one' : 'debrief_target_many'),
       })}</p>`;

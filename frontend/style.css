@@ -733,9 +733,10 @@ input[type="number"]::-webkit-outer-spin-button {
 
 .landing-account { position: absolute; top: 16px; right: clamp(12px, 3vw, 32px); max-width: calc(100% - 24px); z-index: 3; }
 
+/* No rotation: a turned full-width screen spilled past the viewport while it settled. */
 @keyframes join-fade-in {
-  from { opacity: 0; transform: translateY(8px) rotate(-0.3deg); }
-  to { opacity: 1; transform: translateY(0) rotate(0deg); }
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .join-card {
@@ -3809,3 +3810,160 @@ html[data-theme="dark"] .room-screen .lobby-tools button { color: var(--ink); }
 }
 /* The BOT tag is the same small label everywhere (the clue panel's span rule enlarged it). */
 .room-screen .clue-slot .bot-tag { font: 700 10px/14px var(--font-typewriter); letter-spacing: .08em; overflow: visible; }
+
+/* ══════════════════════════════════════════
+   REDO 2026-12: quick play, connection state,
+   turn prompt, guess on the card, the verdict
+   stamp, bot skill and the phone people sheet
+   ══════════════════════════════════════════ */
+
+/* Home: one press to a game against bots, friends below. */
+.join-form .quick-play-btn { width: 100%; flex-direction: column; gap: 2px; padding: 12px 16px 10px; min-height: 58px; letter-spacing: 0.08em; }
+.quick-play-main { font-size: 1.05rem; font-weight: 700; }
+.quick-play-sub { font-family: var(--font-body); font-size: 0.86rem; font-style: italic; text-transform: none; letter-spacing: 0; opacity: 0.85; }
+.join-divider { display: flex; align-items: center; gap: 10px; color: var(--ink-faded); font: italic 0.88rem var(--font-body); }
+.join-divider::before, .join-divider::after { content: ""; flex: 1; height: 1px; background: var(--border-light); }
+.join-form .friends-row { align-items: stretch; gap: 8px; }
+.join-form .friends-row .code-field { flex: 1 1 0; min-width: 0; }
+.join-form .friends-row .btn { flex: 0 0 auto; min-height: 42px; }
+.join-status { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; margin: 0; color: var(--ink-light); font: italic 0.9rem var(--font-body); text-align: center; }
+@media (max-width: 539px) and (max-height: 640px) {
+  .join-form .quick-play-btn { min-height: 52px; padding: 8px 12px 7px; }
+}
+@media (min-width: 540px) and (max-height: 500px) {
+  .join-form .quick-play-btn { min-height: 48px; padding: 7px 12px 6px; }
+  .quick-play-sub { font-size: 0.8rem; }
+}
+
+/* Connection lost / reconnecting: always visible, never a silent screen. */
+.net-banner {
+  position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 70;
+  display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 24px);
+  padding: 7px 14px; border: 1px solid var(--warning); border-radius: 6px;
+  background: var(--paper-light); color: var(--ink); box-shadow: var(--shadow-elevated);
+  font: 600 0.92rem var(--font-body); animation: net-in 200ms ease-out;
+}
+.net-banner .net-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warning); flex: none; animation: net-pulse 1s ease-in-out infinite; }
+.net-banner .net-retry { flex: none; }
+@keyframes net-in { from { opacity: 0; transform: translate(-50%, -6px); } }
+@keyframes net-pulse { 50% { opacity: 0.3; } }
+
+/* The turn line says what to do; it stands out when it is this player's move. */
+.room-screen .turn-banner { display: inline-flex; align-items: baseline; gap: 2px; max-width: 100%; }
+.room-screen .turn-banner .turn-banner-text { overflow: hidden; text-overflow: ellipsis; }
+.room-screen .turn-banner.mine { font-weight: 700; padding: 0 10px; border-radius: 3px; }
+.room-screen .turn-banner.mine.red { background: var(--red-light); }
+.room-screen .turn-banner.mine.blue { background: var(--blue-light); }
+.thinking-dots { display: inline-flex; gap: 3px; margin-left: 4px; }
+.thinking-dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: 0.25; animation: think 1.2s infinite; }
+.thinking-dots i:nth-child(2) { animation-delay: 0.2s; }
+.thinking-dots i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes think { 30% { opacity: 1; } 60% { opacity: 0.25; } }
+
+/* Tap the selected card again to guess it. */
+.card-guess-badge {
+  position: absolute; left: 50%; top: 5%; transform: translateX(-50%) rotate(-3deg); z-index: 3; max-width: 94%;
+  padding: 1px 7px; border: 2px solid currentColor; border-radius: 3px;
+  background: var(--paper-light); color: var(--accent);
+  font: 700 0.68rem/1.25 var(--font-typewriter); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap;
+  pointer-events: none; animation: badge-in 160ms ease-out;
+}
+@media (max-width: 420px) { .card-guess-badge .badge-word { display: none; } }
+@keyframes badge-in { from { opacity: 0; transform: translateX(-50%) rotate(-3deg) scale(1.3); } }
+
+/* The verdict: a rubber stamp over the board. Tap to see the board. */
+.result-stamp {
+  position: absolute; left: 50%; top: 50%; z-index: 6;
+  transform: translate(-50%, -50%) rotate(-7deg);
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  width: min(86%, 460px); padding: 14px 18px 12px;
+  border: 5px double currentColor; border-radius: 6px;
+  background: color-mix(in srgb, var(--paper-light) 90%, transparent);
+  color: var(--ink); cursor: pointer; text-align: center;
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.28);
+  animation: stamp-slam 420ms cubic-bezier(.2, 1.6, .4, 1) both;
+}
+.result-stamp.stamp-win { color: var(--success); }
+.result-stamp.stamp-loss { color: var(--danger); }
+.result-stamp.stamp-team.won-red { color: var(--red); }
+.result-stamp.stamp-team.won-blue { color: var(--blue); }
+.result-stamp .stamp-title { font: 900 clamp(1.35rem, 4.6vw, 2.4rem)/1.05 var(--font-display); letter-spacing: 0.12em; text-transform: uppercase; }
+.result-stamp .stamp-reason { color: var(--ink); font: italic 1rem/1.3 var(--font-body); }
+.result-stamp .stamp-tally { color: var(--ink); font: 700 1.05rem var(--font-typewriter); letter-spacing: 0.1em; }
+.result-stamp .stamp-tally .red { color: var(--text-red, var(--red)); }
+.result-stamp .stamp-tally .blue { color: var(--text-blue, var(--blue)); }
+@keyframes stamp-slam { from { opacity: 0; transform: translate(-50%, -50%) rotate(-12deg) scale(1.9); } 60% { opacity: 1; } }
+@media (max-height: 500px) {
+  .result-stamp { padding: 8px 12px 7px; gap: 2px; }
+  .result-stamp .stamp-title { font-size: 1.3rem; }
+  .result-stamp .stamp-reason { font-size: 0.88rem; }
+}
+@media (prefers-reduced-motion: reduce) { .result-stamp, .card-guess-badge, .net-banner { animation: none; } .thinking-dots i { animation: none; opacity: 0.7; } }
+
+/* Bot skill, for the host: in the lobby tools and after a solo round. */
+.bot-skill-control { align-items: center; }
+.bot-skill-control .bot-skill-label { padding: 0 8px; color: var(--ink-faded); font: 0.8rem var(--font-typewriter); text-transform: uppercase; letter-spacing: 0.06em; border-right: 1px solid var(--border); align-self: stretch; display: flex; align-items: center; }
+.bot-skill-control button { min-height: 32px; padding: 4px 9px; font-size: 14px; }
+.result-ctrl .result-skill { width: fit-content; }
+.result-actions { flex-wrap: wrap; }
+/* Phones: the debrief is in the navbar; two actions side by side, then the bot skill. */
+@media (max-width: 900px) {
+  html body .room-screen:not(.is-lobby) .result-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  html body .room-screen:not(.is-lobby) .result-actions > .btn { width: auto; min-height: 40px; padding: 4px 6px; font-size: 12px; letter-spacing: 0.02em; white-space: normal; line-height: 1.15; }
+  html body .room-screen:not(.is-lobby) .result-actions #rematch-btn { grid-column: auto; }
+  html body .room-screen:not(.is-lobby) .result-actions #rematch-btn:only-child, html body .room-screen:not(.is-lobby) .result-actions #rematch-btn:has(+ #debrief-btn) { grid-column: 1 / -1; }
+  html body .room-screen:not(.is-lobby) .result-actions #debrief-btn { display: none; }
+  html body .room-screen:not(.is-lobby) .result-actions .result-skill { grid-column: 1 / -1; width: 100%; }
+  html body .room-screen:not(.is-lobby) .result-actions .result-skill button { flex: 1; }
+}
+@media (pointer: coarse) { .bot-skill-control button { min-height: 40px; } }
+
+/* Players & chat: beside the board on desktop, a sheet on phones and tablets. */
+.room-screen .bar-tabs .bar-tab.bar-tab-people { position: relative; display: none; }
+.people-badge { position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--danger); color: #fff; font: 700 10px/16px var(--font-body); text-align: center; }
+@media (max-width: 900px) {
+  .room-screen:not(.is-lobby) .bar-tabs .bar-tab.bar-tab-people { display: inline-flex; align-items: center; justify-content: center; width: 44px; padding: 0; }
+  html body .room-screen:not(.is-lobby) .room-sidebar { display: none; }
+  html body .room-screen.people-open:not(.is-lobby) .room-sidebar {
+    display: flex; flex-direction: column; gap: 10px;
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 31;
+    max-height: min(78dvh, 640px); overflow-y: auto; overscroll-behavior: contain;
+    padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+    background: linear-gradient(175deg, var(--paper-light) 0%, var(--paper) 100%);
+    border-top: 2px solid var(--border-dark); border-radius: 12px 12px 0 0;
+    box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.25);
+    animation: people-up 220ms ease-out;
+  }
+  html body .room-screen.people-open:not(.is-lobby) .room-sidebar > .persistent-panel { flex: none; height: auto; max-height: none; }
+  html body .room-screen.people-open:not(.is-lobby) #sheet-feed .feed-entries { max-height: 34dvh; min-height: 90px; }
+}
+@media (min-width: 540px) and (max-width: 900px) and (max-height: 500px) {
+  html body .room-screen.people-open:not(.is-lobby) .room-sidebar { left: auto; width: min(420px, 60vw); top: 0; max-height: none; border-radius: 12px 0 0 12px; border-top: 0; border-left: 2px solid var(--border-dark); }
+  html body .room-screen.people-open:not(.is-lobby) #sheet-feed .feed-entries { max-height: 40dvh; }
+}
+@keyframes people-up { from { transform: translateY(24px); opacity: 0; } }
+/* Phones: beside the settings (or debrief) icon on the navbar's second row. */
+@media (max-width: 699px) {
+  .room-screen:not(.is-lobby) .bar-tabs .bar-tab.bar-tab-people { grid-column: 1; grid-row: 2; justify-self: start; margin-left: 42px; width: 40px; }
+}
+/* Short portrait phones (320x568): the home sheet fits without scrolling. */
+@media (max-width: 539px) and (max-height: 620px) {
+  .join-card .document-number { display: none; }
+  .join-card .join-header { margin-bottom: 10px; }
+  .join-card .logo-rule { margin-bottom: 8px; }
+  .join-card .join-form { gap: 10px; }
+  .join-card .join-footer { margin-top: 10px; padding-top: 8px; }
+}
+/* Landscape phones: players & chat are a sheet now, so no fourth row (its gap pushed the page 6 px past the screen). */
+@media (min-width: 540px) and (max-width: 900px) and (max-height: 500px) {
+  html body .room-screen:not(.is-lobby) .stage-layout { grid-template-rows: auto auto minmax(0, 1fr); }
+}
+/* Short portrait phones: after a round the spymaster boxes give way to the result. */
+@media (max-width: 539px) and (max-height: 640px) {
+  body.scene-finished .room-screen:not(.is-lobby) #hint-display { display: none; }
+}
+/* In the phone sheet the spectators take only the room they need; chat gets the rest. */
+@media (max-width: 900px) {
+  html body .room-screen.people-open:not(.is-lobby) #sheet-teams .sheet-body { grid-template-rows: auto auto; }
+  html body .room-screen.people-open:not(.is-lobby) #sheet-teams .spectator-roster { max-height: 104px; }
+}

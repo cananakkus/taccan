@@ -41,6 +41,12 @@ export const usePreferencesStore = defineStore('preferences', {
           this.language = normalizeLanguage(stored);
         }
       } catch (_error) {}
+      // A link from Play's Turkish or English pages names the language (?lang=tr).
+      const fromLink = new URLSearchParams(window.location.search).get('lang');
+      if (fromLink && SUPPORTED_LANGUAGES.includes(fromLink)) {
+        this.language = normalizeLanguage(fromLink);
+        try { localStorage.setItem(LANGUAGE_STORAGE_KEY, this.language); } catch (_error) {}
+      }
       this.soundMuted = readBoolean(SOUND_MUTE_KEY, false);
       this.colorblindMode = readBoolean(COLORBLIND_KEY, true);
       this.noiseSuppression = readBoolean(NOISE_SUPPRESSION_KEY, true, 'true');

@@ -1,7 +1,7 @@
 {
   "name": "murmur",
   "version": "1.0.0",
-  "description": "Realtime Codenames clone with Socket.IO",
+  "description": "Murmur: a team word-clue party game for the browser (Socket.IO)",
   "main": "backend/server.js",
   "scripts": {
     "prestart": "npm run build",
@@ -16,7 +16,7 @@
     "typecheck": "vue-tsc --noEmit"
   },
   "keywords": [
-    "codenames",
+    "party-game",
     "multiplayer",
     "socket.io",
     "word-game"

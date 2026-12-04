@@ -21,7 +21,7 @@ import {
   truncateMarkerName,
 } from '../lib/game-helpers';
 import { getAssetPath, getBasePath, getInitialRoomCode, getRoomUrl, getServiceWorkerPath } from '../lib/runtime';
-import { emitWithAck, socket } from '../lib/socket';
+import { emitWithAck, reconnectNow, socket } from '../lib/socket';
 import { playSound, toggleSoundMute, unlockSound } from '../lib/sound';
 import { DEFAULT_LANGUAGE, formatCardWord, formatClue, translate } from '../lib/translations';
 import { clearSession } from '../lib/storage';
@@ -225,7 +225,7 @@ const feedItems = computed(() => {
       items.push({
         key: `hint-${entry.at}-${entry.by}`,
         className: `feed-item feed-hint ${String(entry.team || '')}`,
-        text: `${formatTeam(String(entry.team || '') as Team)}: ${formatClue(preferences.language, { word: String(entry.word || ''), bot: Boolean(entry.bot) })} ${entry.count}`,
+        text: `${formatTeam(String(entry.team || '') as Team)}: ${formatClue(preferences.language, { word: String(entry.word || ''), bot: Boolean(entry.bot), tr: entry.tr ? String(entry.tr) : undefined })} ${entry.count}`,
       });
     } else if (type === 'guess') {
       const card = game.value?.board?.[Number(entry.index)];
@@ -251,6 +251,93 @@ const feedItems = computed(() => {
     }
   }
   return items;
+});
+
+// ── What to do now ──
+// One line that always says whose move it is and what this player can do.
+const humanCount = computed(() => players.value.filter((player) => !player.bot).length);
+const clueText = computed(() => (activeHint.value ? formatClue(preferences.language, activeHint.value) : ''));
+const turnPrompt = computed<{ text: string; mine: boolean; waiting: boolean; team: Team | null }>(() => {
+  const g = game.value;
+  if (!g || g.phase === 'finished') return { text: '', mine: false, waiting: false, team: null };
+  const team = g.currentTeam;
+  const mine = me.value?.team === team;
+  if (g.phase === 'hint') {
+    if (canHintNow.value) return { text: t('prompt_spymaster_turn'), mine: true, waiting: false, team };
+    const spymaster = spymasters.value[team === 'blue' ? 'blue' : 'red'][0];
+    if (spymaster?.bot) return { text: t('prompt_bot_clue', { name: spymaster.name }), mine: false, waiting: true, team };
+    return { text: mine ? t('prompt_your_spymaster') : t('prompt_their_spymaster', { team: formatTeam(team) }), mine: false, waiting: true, team };
+  }
+  const clue = clueText.value;
+  if (canGuessNow.value) {
+    const selected = selectedGuessCard.value;
+    if (selected && !selected.revealed) return { text: t('prompt_tap_again', { word: boardWord(selected) }), mine: true, waiting: false, team };
+    const left = g.guessesRemaining ?? 0;
+    const count = activeHint.value?.count ?? 0;
+    const made = count + 1 - left;
+    if (made >= count && count > 0) return { text: t('prompt_your_guess_bonus', { clue }), mine: true, waiting: false, team };
+    return { text: t('prompt_your_guess', { clue, count: Math.max(1, count - made) }), mine: true, waiting: false, team };
+  }
+  if (mine) return { text: t('prompt_teammates_guessing', { clue }), mine: false, waiting: true, team };
+  return { text: t('prompt_they_guess', { team: formatTeam(team), clue }), mine: false, waiting: true, team };
+});
+
+// The round's verdict, from this player's side: a stamp over the board.
+const stampHiddenFor = ref<string | null>(null);
+const stamp = computed(() => {
+  const g = game.value;
+  if (!g || g.phase !== 'finished') return null;
+  const myTeam = me.value?.team;
+  let kind: 'win' | 'loss' | 'team' | 'draw' = 'team';
+  let title = '';
+  if (!g.winner) { kind = 'draw'; title = t('stamp_draw'); }
+  else if (myTeam === 'red' || myTeam === 'blue') { kind = g.winner === myTeam ? 'win' : 'loss'; title = t(kind === 'win' ? 'stamp_win' : 'stamp_loss'); }
+  else title = t('stamp_team_wins', { team: formatTeam(g.winner) });
+  return { kind, title, reason: resultText(), winner: g.winner, key: `${g.id}` };
+});
+const stampVisible = computed(() => Boolean(stamp.value && stampHiddenFor.value !== stamp.value.key));
+watch(() => stamp.value?.key, (key, previous) => {
+  if (!key || key === previous) return;
+  playSound(stamp.value?.kind === 'loss' ? 'reveal' : 'gg');
+});
+
+// Rounds won per team colour in this room (follows the players on a swap).
+const tally = computed(() => room.value?.tally || null);
+
+// A solo table (one person, the rest bots): switch roles between rounds.
+const soloTable = computed(() => !isTournament && humanCount.value === 1 && players.value.some((player) => player.bot));
+const nextRole = computed<'spymaster' | 'operative'>(() => (me.value?.role === 'spymaster' ? 'operative' : 'spymaster'));
+async function rematchAsRole() {
+  const team = me.value?.team === 'blue' ? 'blue' : 'red';
+  try {
+    if (nextRole.value === 'spymaster') await emitWithAck('role:set', { role: 'spymaster', team });
+    else {
+      // A bot takes the spymaster seat back; this player becomes an operative.
+      await emitWithAck('role:set', { role: 'operative', team });
+    }
+    await emitWithAck('game:rematch', { mode: 'same_teams' });
+  } catch (error) {
+    ui.showToast(error instanceof Error ? translateServerError(error.message) : t('action_rejected'), 'error');
+  }
+}
+const roomBotSkill = computed<Skill>(() => {
+  const skills = new Set(players.value.filter((player) => player.bot).map((player) => player.skill || 'normal'));
+  return skills.size === 1 ? ([...skills][0] as Skill) : (room.value?.botSkill || 'normal');
+});
+async function setBotSkill(skill: Skill) {
+  try { localStorage.setItem(BOT_SKILL_KEY, skill); } catch {}
+  await emitWithAck('room:bot_skill', { skill }).catch((error: Error) => ui.showToast(error.message, 'error'));
+}
+
+// Seats the start button will fill with bots (each team needs a spymaster and an operative).
+const seatsToFill = computed(() => {
+  const list: string[] = [];
+  for (const team of ['red', 'blue'] as const) {
+    const members = players.value.filter((player) => player.team === team);
+    if (!members.some((player) => player.role === 'spymaster')) list.push(t('seat_spymaster', { team: formatTeam(team) }));
+    if (!members.some((player) => player.role === 'operative' && (player.bot || player.connected))) list.push(t('seat_operative', { team: formatTeam(team) }));
+  }
+  return list;
 });
 
 const { joining, joinVoice, leaveVoice, toggleMute, toggleNoiseSuppression, setPeerVolume } = useVoice(
@@ -491,26 +578,48 @@ function listen(event: string, handler: (...args: any[]) => void) {
   socketSubscriptions.push([event, handler]);
 }
 
+// ── Connection status ──
+// `downSince` is when the line was last lost (or when the page started
+// connecting); the screen says so after a moment, and offers a fresh attempt
+// when it takes long. The watchdog in lib/socket.ts recovers by itself.
+const downSince = ref<number | null>(socket.connected ? null : Date.now());
+const everConnected = ref(socket.connected);
+const netState = computed<'ok' | 'connecting' | 'reconnecting' | 'rejoining'>(() => {
+  nowTick.value;
+  if (app.connected) return snapshot.value && !app.roomBound ? 'rejoining' : 'ok';
+  return everConnected.value ? 'reconnecting' : 'connecting';
+});
+const netDownMs = computed(() => { nowTick.value; return downSince.value === null ? 0 : Date.now() - downSince.value; });
+const netSlow = computed(() => netDownMs.value > 9000);
+const showNetBanner = computed(() => netState.value !== 'ok' && netDownMs.value > 900);
+function retryConnection() { downSince.value = Date.now(); reconnectNow(); }
+
 listen('connect', async () => {
   setConnection(true);
+  everConnected.value = true;
   if (app.wasDisconnected) {
     ui.showToast(t('reconnected'), 'success');
     app.wasDisconnected = false;
   }
+  if (pendingEntry.value) void enterRoom(pendingEntry.value === 'quick');
   await tryAutoRejoin();
+  if (app.roomBound || !app.session) downSince.value = null;
 });
 
 listen('disconnect', () => {
   app.wasDisconnected = true;
+  downSince.value ??= Date.now();
   setConnection(false);
 });
 
 listen('connect_error', () => {
+  downSince.value ??= Date.now();
   app.setConnection(false, t('connection_error'));
 });
 
 listen('state:full', (nextSnapshot: Snapshot) => {
   handleSnapshot(nextSnapshot);
+  downSince.value = null;
 });
 
 listen('error:rule_violation', (payload: { message?: string }) => {
@@ -553,6 +662,7 @@ listen('game:gg_received', (payload: { name?: string }) => {
 
 listen('chat:message', (message: ChatMessage) => {
   if (!app.snapshot) return;
+  if (ui.openPanel !== 'feed' && message.sessionId !== app.snapshot.me.sessionId) ui.unreadChat += 1;
   app.snapshot.room.chatMessages.push(message);
   if (app.snapshot.room.chatMessages.length > 200) app.snapshot.room.chatMessages.splice(0, app.snapshot.room.chatMessages.length - 200);
 });
@@ -582,14 +692,24 @@ function syncInputDefaults() {
 }
 
 const enteringRoom = ref(false);
-async function enterRoom() {
+// A press while the connection is still opening waits for it instead of failing.
+const pendingEntry = ref<null | 'quick' | 'room'>(null);
+type Skill = 'easy' | 'normal' | 'hard';
+const BOT_SKILL_KEY = 'murmur.botSkill.v1';
+function savedSkill(): Skill {
+  try { const value = localStorage.getItem(BOT_SKILL_KEY); if (value === 'easy' || value === 'hard') return value; } catch {}
+  return 'normal';
+}
+async function enterRoom(quick = false) {
   if (enteringRoom.value) return;
+  if (!socket.connected) { pendingEntry.value = quick ? 'quick' : 'room'; return; }
+  pendingEntry.value = null;
   enteringRoom.value = true;
-  const code = codeInput.value.trim().toUpperCase();
+  const code = quick ? '' : codeInput.value.trim().toUpperCase();
   try {
     const response = await emitWithAck<{ roomCode: string }>(
       code ? 'room:join' : 'room:create',
-      { name: nameInput.value.trim(), ...(code ? { code } : {}) },
+      { name: nameInput.value.trim(), ...(code ? { code } : {}), ...(quick ? { bots: savedSkill() } : {}) },
     );
     codeInput.value = response.roomCode;
   } catch (error) {
@@ -598,6 +718,7 @@ async function enterRoom() {
     enteringRoom.value = false;
   }
 }
+const quickPlay = () => void enterRoom(true);
 
 async function leaveRoom() {
   const confirmed = await ui.confirm(t('confirm_leave'));
@@ -632,6 +753,8 @@ async function setRole(role: 'spymaster' | 'operative' | 'spectator', roleTeam?:
 
   try {
     await emitWithAck('role:set', { role, ...(roleTeam ? { team: roleTeam } : {}) });
+    // A seat taken from the phone's players sheet: back to the board.
+    if (ui.openPanel === 'feed') ui.closePanel();
   } catch (error) {
     ui.showToast(error instanceof Error ? translateServerError(error.message) : 'Role update failed', 'error');
   }
@@ -876,7 +999,7 @@ function onGlobalKeydown(event: KeyboardEvent) {
     if (ui.confirmId) { event.preventDefault(); ui.resolveConfirm(false); return; }
     if (ui.openPanel) { event.preventDefault(); ui.closePanel(); return; }
     if (isTypingTarget(target)) { target?.blur(); return; }
-    if (ui.selectedGuessIndex !== null) { event.preventDefault(); ui.selectedGuessIndex = null; }
+    if (ui.selectedGuessIndex !== null) { event.preventDefault(); if (!soloTable.value) clearMyMark(ui.selectedGuessIndex); ui.selectedGuessIndex = null; }
     return;
   }
   if (isTypingTarget(target)) return;
@@ -927,11 +1050,24 @@ function dropPointerFocus(event: MouseEvent) {
   requestAnimationFrame(() => { if (document.activeElement === button) button.blur(); });
 }
 
+function clearMyMark(index: number | null) {
+  const card = index === null ? null : game.value?.board[index];
+  if (card && !card.revealed && card.marks.some((mark) => mark.sessionId === me.value?.sessionId)) void toggleMark(card);
+}
+
 function handleCardClick(card: BoardCard) {
   if (!game.value) return;
   if (canGuessNow.value && !card.revealed) {
+    // A second tap on the selected card guesses it.
+    if (ui.selectedGuessIndex === card.index) { void submitGuess(card.index); return; }
+    const previous = ui.selectedGuessIndex;
     selectGuess(card.index);
-    void toggleMark(card);
+    // With other people at the table, this player's mark follows the card they
+    // are considering (alone with bots, marks would only clutter the card).
+    if (!soloTable.value) {
+      clearMyMark(previous);
+      if (!card.marks.some((mark) => mark.sessionId === me.value?.sessionId)) void toggleMark(card);
+    }
     return;
   }
   toggleSpymasterSelection(card);
@@ -1042,31 +1178,36 @@ onBeforeUnmount(() => {
             <button v-if="partyError" class="btn btn-primary" type="button" @click="retryParty">Try again</button>
             <a v-if="partyError" class="btn" href="/" target="_top">Return to Play</a>
           </div>
-          <form v-else class="join-form" @submit.prevent="enterRoom">
+          <form v-else class="join-form" @submit.prevent="() => enterRoom()">
             <label class="field-group">
               <span class="field-label">{{ t('display_name') }}</span>
               <input v-model="nameInput" :disabled="!!accountName" type="text" maxlength="24" :placeholder="t('display_name_placeholder')" autocomplete="off" />
             </label>
 
-            <label class="field-group">
-              <span class="field-label">{{ t('room_code') }}</span>
-              <div class="join-row">
-                <input
-                  v-model="codeInput"
-                  type="text"
-                  maxlength="4"
-                  :placeholder="t('room_code_placeholder')"
-                  autocomplete="off"
-                  class="code-field"
-                />
-              </div>
-            </label>
+            <button id="quick-play-btn" class="btn btn-primary btn-lg quick-play-btn" type="button" :class="{ 'btn-loading': pendingEntry === 'quick' || (enteringRoom && !codeInput.trim()) }" :disabled="enteringRoom" @click="quickPlay">
+              <span class="quick-play-main">{{ pendingEntry === 'quick' ? t('connecting') : t('quick_play') }}</span>
+              <span class="quick-play-sub">{{ t('quick_play_sub') }}</span>
+            </button>
 
-            <div class="join-actions">
-              <button id="room-action-btn" class="btn btn-primary btn-lg" type="submit" :disabled="enteringRoom">{{ t(codeInput.trim() ? 'join_room' : 'create_room') }}</button>
+            <div class="join-divider" aria-hidden="true"><span>{{ t('or_friends') }}</span></div>
+
+            <div class="join-row friends-row">
+              <input
+                v-model="codeInput"
+                type="text"
+                maxlength="4"
+                :aria-label="t('room_code')"
+                :placeholder="t('room_code_placeholder')"
+                autocomplete="off"
+                class="code-field"
+              />
+              <button id="room-action-btn" class="btn btn-secondary" type="submit" :class="{ 'btn-loading': pendingEntry === 'room' }" :disabled="enteringRoom">{{ pendingEntry === 'room' ? t('connecting') : t(codeInput.trim() ? 'join_room' : 'create_room') }}</button>
             </div>
 
-            <p id="join-note" class="join-note">{{ t('join_note_default') }}</p>
+            <p v-if="netState === 'connecting' && netDownMs > 1500" class="join-status" role="status">
+              {{ netSlow ? t('connecting_slow') : t('connecting') }}
+              <button v-if="netSlow" class="btn btn-ghost btn-sm" type="button" @click="retryConnection">{{ t('try_again') }}</button>
+            </p>
           </form>
 
           <footer class="join-footer">
@@ -1078,7 +1219,7 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <section id="room-panel" class="room-screen" :class="{ hidden: !snapshot, 'is-lobby': !game }">
+      <section id="room-panel" class="room-screen" :class="{ hidden: !snapshot, 'is-lobby': !game, 'people-open': !!game && ui.openPanel === 'feed' }">
         <div class="bottom-bar">
           <nav class="bar-tabs" aria-label="Panels">
             <span class="navbar-brand"><img class="navbar-logo-mark" :src="getAssetPath('icons/murmur-mark-128.webp')" width="30" height="30" alt="" />MURMUR<span id="connection-dot" class="conn-status" :class="{ online: app.connected, offline: !app.connected }" role="status" :aria-label="app.connectionLabel" :title="app.connectionLabel"><span class="conn-dot"></span></span></span>
@@ -1105,6 +1246,11 @@ onBeforeUnmount(() => {
                 <span class="bar-tab-label">
                   {{ panel === 'settings' ? t('panel_settings') : t('debrief') }}
                 </span>
+              </button>
+
+              <button v-if="game" id="people-btn" class="bar-tab bar-tab-people" type="button" :class="{ active: ui.openPanel === 'feed' }" :aria-label="ui.unreadChat ? `${t('panel_people')} · ${t('unread_count', { count: ui.unreadChat })}` : t('panel_people')" :title="t('panel_people')" @click="ui.togglePanel('feed')">
+                <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="9" cy="8" r="3.2" /><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6" /><path d="M15.5 5.2a3 3 0 0 1 0 5.6M17.5 14.4c2 .8 3.5 2.8 3.5 5.6" /></svg>
+                <span v-if="ui.unreadChat" class="people-badge">{{ ui.unreadChat > 9 ? '9+' : ui.unreadChat }}</span>
               </button>
 
               <div v-if="!isTournament" class="voice-controls" :class="{ 'voice-active': voice.active }" role="group" :aria-label="t('voice_chat')">
@@ -1149,10 +1295,10 @@ onBeforeUnmount(() => {
         </div>
 
         <div v-if="game" class="bottom-bar-status">
-          <strong v-if="game" class="words-remaining status-score red" :aria-label="`${formatTeam('red')}: ${t('words_left', { count: game.remaining.red })}`">{{ t('words_left', { count: game.remaining.red }) }}</strong>
+          <strong v-if="game" class="words-remaining status-score red" :aria-label="`${formatTeam('red')}: ${t(game.remaining.red === 1 ? 'word_left' : 'words_left', { count: game.remaining.red })}`">{{ t(game.remaining.red === 1 ? 'word_left' : 'words_left', { count: game.remaining.red }) }}</strong>
           <div class="turn-status-center">
-          <div id="turn-banner" class="turn-banner" :class="{ red: game?.phase !== 'finished' && game?.currentTeam === 'red', blue: game?.phase !== 'finished' && game?.currentTeam === 'blue', finished: game?.phase === 'finished' }">
-            {{ turnBannerText }}
+          <div id="turn-banner" class="turn-banner" :class="{ red: game?.phase !== 'finished' && game?.currentTeam === 'red', blue: game?.phase !== 'finished' && game?.currentTeam === 'blue', finished: game?.phase === 'finished', mine: turnPrompt.mine, waiting: turnPrompt.waiting }" role="status" aria-live="polite">
+            <span class="turn-banner-text">{{ turnPrompt.text || turnBannerText }}</span><span v-if="turnPrompt.waiting" class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span>
           </div>
           <div
             id="phase-timer"
@@ -1169,7 +1315,7 @@ onBeforeUnmount(() => {
             <span id="phase-timer-value" class="timer-value">{{ formatTimerRemaining(phaseTimerRemainingMs) }}</span>
           </div>
           </div>
-          <strong v-if="game" class="words-remaining status-score blue" :aria-label="`${formatTeam('blue')}: ${t('words_left', { count: game.remaining.blue })}`">{{ t('words_left', { count: game.remaining.blue }) }}</strong>
+          <strong v-if="game" class="words-remaining status-score blue" :aria-label="`${formatTeam('blue')}: ${t(game.remaining.blue === 1 ? 'word_left' : 'words_left', { count: game.remaining.blue })}`">{{ t(game.remaining.blue === 1 ? 'word_left' : 'words_left', { count: game.remaining.blue }) }}</strong>
         </div>
 
         <div class="game-stage">
@@ -1226,6 +1372,7 @@ onBeforeUnmount(() => {
                       </div>
                     </div>
                     <span v-if="card.revealed && me?.role === 'spymaster'" class="card-opened-mark" :title="t('card_revealed')" aria-hidden="true">◆</span>
+                    <span v-if="canGuessNow && ui.selectedGuessIndex === card.index && !card.revealed" class="card-guess-badge" aria-hidden="true"><span class="badge-word">{{ t('guess_on_card') }} </span>✓</span>
                     <div class="card-markers">
                       <span
                         v-for="mark in card.marks"
@@ -1240,17 +1387,18 @@ onBeforeUnmount(() => {
                     </div>
                   </button>
                 </div>
+                <button v-if="stamp && stampVisible" id="result-stamp" class="result-stamp" :class="[`stamp-${stamp.kind}`, stamp.winner ? `won-${stamp.winner}` : '']" type="button" :aria-label="`${stamp.title}. ${stamp.reason} ${t('stamp_dismiss')}`" @click="stampHiddenFor = stamp.key">
+                  <span class="stamp-title">{{ stamp.title }}</span>
+                  <span class="stamp-reason">{{ stamp.reason }}</span>
+                  <span v-if="tally" class="stamp-tally"><b class="red">{{ tally.red }}</b> – <b class="blue">{{ tally.blue }}</b></span>
+                </button>
               </div>
             </div>
 
             <div v-if="game" class="controls-strip">
-              <div id="ctrl-placeholder" class="ctrl-panel ctrl-placeholder" :class="{ hidden: !!game }">{{ t('ctrl_placeholder') }}</div>
 
               <section id="hint-section" class="ctrl-panel hint-ctrl" :class="{ hidden: !canHintNow }">
-                <div class="ctrl-head">
-                  <h3>{{ t('spymaster_hint') }}</h3>
-                  <span id="hint-status" class="ctrl-status">{{ hintStatusText() }}</span>
-                </div>
+                <span id="hint-status" class="sr-only">{{ hintStatusText() }}</span>
                 <form id="hint-form" class="hint-form" @submit.prevent="submitHint">
                   <input
                     v-model="hintWordInput"
@@ -1287,7 +1435,7 @@ onBeforeUnmount(() => {
 
               <section id="guess-section" class="ctrl-panel guess-ctrl" :class="{ hidden: !canGuessNow }">
                 <div v-if="canGuessNow" class="guess-row">
-                  <span id="selected-guess" class="selected-label">{{ guessLabel }}</span>
+                  <span id="selected-guess" class="sr-only">{{ guessLabel }}</span>
                   <button id="submit-guess-btn" class="btn btn-primary" type="button" aria-keyshortcuts="G" :title="`${t('submit_guess')} (G)`" :disabled="!selectedGuessCard || !canGuessNow" @click="() => void submitGuess()">
                     {{ t('submit_guess') }}
                   </button>
@@ -1298,16 +1446,23 @@ onBeforeUnmount(() => {
               </section>
 
               <section id="result-section" class="ctrl-panel result-ctrl" :class="{ hidden: game?.phase !== 'finished' }">
-                <p id="result-text" class="result-text">{{ resultText() }}</p>
+                <p v-if="!stampVisible" id="result-text" class="result-text">{{ resultText() }}</p>
                 <div class="result-actions">
                   <button v-if="!isTournament" id="rematch-btn" class="btn btn-primary" type="button" :class="{ hidden: !canHostRematch(snapshot) }" @click="() => void rematch('same_teams')">
-                    {{ t('rematch') }}
+                    {{ soloTable ? t('play_again') : t('rematch') }}
                   </button>
-                  <button v-if="!isTournament" id="swap-rematch-btn" class="btn btn-secondary" type="button" :class="{ hidden: !canHostRematch(snapshot) }" @click="() => void rematch('swap_teams')">
+                  <button v-if="!isTournament && soloTable && canHostRematch(snapshot)" id="role-rematch-btn" class="btn btn-secondary" type="button" @click="() => void rematchAsRole()">
+                    {{ t(nextRole === 'spymaster' ? 'next_as_spymaster' : 'next_as_operative') }}
+                  </button>
+                  <button v-if="!isTournament && !soloTable" id="swap-rematch-btn" class="btn btn-secondary" type="button" :class="{ hidden: !canHostRematch(snapshot) }" @click="() => void rematch('swap_teams')">
                     {{ t('swap_rematch') }}
                   </button>
-                  <button id="gg-btn" class="btn btn-ghost" type="button" @click="() => void sendGG()">{{ t('gg') }}</button>
+                  <button v-if="!soloTable" id="gg-btn" class="btn btn-ghost" type="button" @click="() => void sendGG()">{{ t('gg') }}</button>
                   <button id="debrief-btn" class="btn btn-ghost" type="button" @click="ui.togglePanel('debrief')">{{ t('debrief') }}</button>
+                  <div v-if="soloTable && canManageBots" class="segmented bot-skill-control result-skill" role="group" :aria-label="t('bot_skill_label')">
+                    <span class="bot-skill-label">{{ t('bots_label') }}</span>
+                    <button v-for="skill in (['easy', 'normal', 'hard'] as const)" :key="skill" type="button" :aria-pressed="roomBotSkill === skill" @click="() => void setBotSkill(skill)">{{ t(`bot_skill_${skill}`) }}</button>
+                  </div>
                 </div>
                 <div id="mvp-section" class="mvp-section hidden"></div>
               </section>
@@ -1353,8 +1508,8 @@ onBeforeUnmount(() => {
               </section>
 
               <div v-if="!game || (me?.isHost && !isTournament && players.some(player => !player.connected))" class="sidebar-actions">
-                <p v-if="!game" class="readiness-note" :class="{ ready: !readinessIssue && me?.isHost }">{{ me?.isHost ? (readinessIssue || t('ready_to_start')) : t('lobby_waiting_host') }}</p>
-                <button v-if="!isTournament && !game" id="start-game-btn" class="btn btn-accent btn-lg" type="button" :class="{ hidden: !me?.isHost }" :disabled="!!readinessIssue" @click="() => void startGame()">
+                <p v-if="!game" class="readiness-note" :class="{ ready: me?.isHost }">{{ me?.isHost ? (seatsToFill.length ? t('bots_will_fill', { seats: seatsToFill.join(', ') }) : t('ready_to_start')) : t('lobby_waiting_host') }}</p>
+                <button v-if="!isTournament && !game" id="start-game-btn" class="btn btn-accent btn-lg" type="button" :class="{ hidden: !me?.isHost }" :disabled="!app.connected" @click="() => void startGame()">
                   {{ t('start_game') }}
                 </button>
                 <button v-if="!isTournament" id="prune-btn" class="btn btn-ghost btn-sm" type="button" :class="{ hidden: !me?.isHost || !players.some(player => !player.connected) }" @click="() => void pruneDisconnected()">
@@ -1413,6 +1568,9 @@ onBeforeUnmount(() => {
                   <button type="button" :aria-pressed="roomMode === 'casual'" :disabled="isTournament || !me?.isHost || !!(game && game.phase !== 'finished')" @click="() => void setMode('casual')">{{ t('mode_casual') }}</button>
                   <button type="button" :aria-pressed="roomMode === 'blitz'" :disabled="isTournament || !me?.isHost || !!(game && game.phase !== 'finished')" @click="() => void setMode('blitz')">{{ t('mode_blitz') }}</button>
                 </div></div>
+                <div v-if="!isTournament" class="preference-row"><span>{{ t('bot_skill_label') }}</span><div class="segmented">
+                  <button v-for="skill in (['easy', 'normal', 'hard'] as const)" :key="skill" type="button" :aria-pressed="roomBotSkill === skill" :disabled="!canManageBots" @click="() => void setBotSkill(skill)">{{ t(`bot_skill_${skill}`) }}</button>
+                </div></div>
                 <div v-if="roomMode === 'blitz'" class="timer-settings">
                   <label>{{ t('blitz_hint_timer') }} <input id="blitz-hint-sec" v-model="blitzHintSec" type="number" min="5" max="300" :disabled="isTournament || !me?.isHost || !!(game && game.phase !== 'finished')" @change="() => void sendBlitzConfig()" /></label>
                   <label>{{ t('blitz_guess_timer') }} <input id="blitz-guess-sec" v-model="blitzGuessSec" type="number" min="5" max="300" :disabled="isTournament || !me?.isHost || !!(game && game.phase !== 'finished')" @change="() => void sendBlitzConfig()" /></label>
@@ -1432,6 +1590,12 @@ onBeforeUnmount(() => {
         </div>
       </section>
     </main>
+
+    <div v-if="snapshot && showNetBanner" id="net-banner" class="net-banner" role="status" aria-live="polite">
+      <span class="net-dot" aria-hidden="true"></span>
+      <span>{{ netState === 'connecting' ? t('connecting') : netSlow ? t('reconnecting_slow') : t('reconnecting') }}</span>
+      <button v-if="netSlow" class="btn btn-sm net-retry" type="button" @click="retryConnection">{{ t('try_again') }}</button>
+    </div>
 
     <div id="toast" class="toast" :class="{ hidden: !ui.toast.visible, [`toast-${ui.toast.type}`]: !!ui.toast.type }" role="alert" aria-live="assertive">
       {{ ui.toast.message }}
