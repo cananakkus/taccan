@@ -103,6 +103,8 @@ test('rematches validate players before swapping teams', async t => {
   const oldGame = room.game;
   await emit(host, 'role:set', { role: 'spectator' });
   await emit(guest, 'role:set', { role: 'spectator' });
+  // The start seated bots in blue's empty seats; without them nobody is left to play.
+  for (const bot of [...room.players.values()].filter(player => player.bot)) await emit(host, 'room:bot_remove', { sessionId: bot.sessionId });
   const result = await emit(host, 'game:rematch', { mode: 'swap_teams' });
   assert.equal(result.ok, false);
   assert.equal(room.game, oldGame);

@@ -195,7 +195,8 @@ function createApp(options = {}) {
 
   // ── Deps Object ──
 
-  const deps = { io, rooms, phaseTimers, mvpTimers, metrics, constants, helpers, voiceInfrastructure };
+  // fillBots: false keeps the start button from seating bots (older browser tests).
+  const deps = { io, rooms, phaseTimers, mvpTimers, metrics, constants, helpers, voiceInfrastructure, fillBots: options.fillBots !== false };
 
   const handlerRegisters = [
     registerRoomHandlers,
@@ -258,6 +259,8 @@ function createApp(options = {}) {
       helpers.logEvent('socket_connected', { socketId: socket.id });
       socket.emit('server:ready', { now: Date.now() });
       for (const register of handlerRegisters) register(socket, deps);
+      // The connection watchdog's ping: any reply proves the line is alive.
+      socket.on('net:ping', (_payload, callback) => { if (typeof callback === 'function') callback({ ok: true, now: Date.now() }); });
       party?.register(socket);
     } catch (error) {
       helpers.logEvent('connection_setup_failed', { socketId: socket.id, message: error.message });

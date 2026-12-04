@@ -45,6 +45,8 @@ module.exports = function createStateView(ctx) {
         createdAt: room.createdAt,
         mode: getRoomMode(room),
         modeConfig: getModeConfig(getRoomMode(room), room),
+        botSkill: room.botSkill || null,
+        tally: room.tally || null,
         match: room.match ? { id: room.match.id, roundNumber: room.match.roundNumber } : null,
         ...(includeChat ? { chatMessages: room.chatMessages } : {}),
       },

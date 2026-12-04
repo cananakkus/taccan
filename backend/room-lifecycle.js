@@ -125,6 +125,7 @@ module.exports = function createRoomLifecycle(ctx) {
   }
 
   function swapRoomTeams(room) {
+    if (room.tally) room.tally = { red: room.tally.blue, blue: room.tally.red };
     for (const player of room.players.values()) {
       if (player.team === 'red') { player.team = 'blue'; continue; }
       if (player.team === 'blue') { player.team = 'red'; }

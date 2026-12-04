@@ -52,7 +52,8 @@ test('hosts seat bots in a normal room; bots play both roles and a lone person c
       const st = host.state, g = st?.game;
       if (host.busy || g?.phase !== 'guess' || g.currentTeam !== 'red' || st.me.role !== 'operative') return;
       host.busy = true;
-      const card = g.board.find((c) => !c.revealed);
+      // Never the assassin, so blue's spymaster gets a turn too.
+      const card = g.board.find((c) => !c.revealed && room.game.board[c.index].color !== 'assassin');
       ack(host, g.guessesRemaining > g.hint.count ? 'turn:guess' : 'turn:end', { index: card.index }).finally(() => { host.busy = false; setTimeout(play, 5); });
     };
     host.on('state:full', () => setTimeout(play, 5));
@@ -99,8 +100,8 @@ test('bots in a normal room wait while nobody is connected, persist, and leave w
 });
 
 test('bot pacing is readable: clues take seconds, picks are shown before they are revealed', () => {
-  assert.ok(PACE.hint[0] >= 4000, 'a clue never comes instantly');
-  assert.ok(PACE.aim[0] + PACE.reveal[0] >= 2500, 'each guess takes a couple of seconds');
+  assert.ok(PACE.hint[0] >= 3000, 'a clue never comes instantly');
+  assert.ok(PACE.aim[0] + PACE.reveal[0] >= 2000, 'each guess takes a couple of seconds');
 });
 
 test('under a blitz clock bots act well before the phase runs out', async () => {

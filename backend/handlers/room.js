@@ -12,6 +12,7 @@ module.exports = function register(socket, deps) {
   } = helpers;
   const { ROOM_CONNECTED_LIMIT, DISCONNECTED_PLAYER_TTL_MS } = constants;
   const { getConnectedPlayerCount, ensureHostSession, pruneDisconnectedPlayers } = require('../room-utils');
+  const { balancedTeam, fillEmptySeats } = require('../bot-seats');
 
   socket.on('room:create', (payload = {}, callback) => {
     const action = 'room:create';
@@ -22,6 +23,9 @@ module.exports = function register(socket, deps) {
 
     const player = createPlayer(socket.data.account?.name ?? validatedPayload.name, socket.id);
     player.accountId = socket.data.account?.id ?? null;
+    // The creator plays straight away: an operative on red.
+    player.team = 'red';
+    player.role = 'operative';
     const code = createRoomCode();
 
     const room = {
@@ -38,9 +42,21 @@ module.exports = function register(socket, deps) {
 
     rooms.set(code, room);
     bindSocketToPlayer(socket, room, player);
-    emitStateToRoom(room);
+    // Quick play: bots take every other seat and the first board is dealt now.
+    if (validatedPayload.bots) {
+      room.botSkill = validatedPayload.bots;
+      fillEmptySeats(room, validatedPayload.bots);
+      helpers.startNewRound(room, 'quick');
+      // The person's side moves first, so the first minute is theirs to play.
+      if (room.game.startingTeam !== player.team) {
+        helpers.swapRoomTeams(room);
+        emitStateToRoom(room);
+      }
+    } else {
+      emitStateToRoom(room);
+    }
     metrics.roomCreate += 1;
-    logEvent('room_created', { roomCode: room.code, by: player.sessionId });
+    logEvent('room_created', { roomCode: room.code, by: player.sessionId, quick: validatedPayload.bots || null });
 
     ackOk(callback, { roomCode: room.code, sessionId: player.sessionId, reconnectToken: player.reconnectToken });
   });
@@ -83,6 +99,9 @@ module.exports = function register(socket, deps) {
 
     const player = createPlayer(socket.data.account?.name ?? validatedPayload.name, socket.id);
     player.accountId = socket.data.account?.id ?? null;
+    // A friend who joins plays at once, on the side with fewer people.
+    player.team = balancedTeam(room);
+    player.role = 'operative';
     room.players.set(player.sessionId, player);
     room.lastActiveAt = Date.now();
     ensureHostSession(room);

@@ -1,5 +1,7 @@
+const { fillEmptySeats } = require('../bot-seats');
+
 module.exports = function register(socket, deps) {
-  const { metrics, helpers } = deps;
+  const { metrics, helpers, fillBots } = deps;
   const {
     preflightAction, ackOk, ackError, sendViolation, logEvent,
     isGameActive, validateRoomReadiness, startNewRound, swapRoomTeams,
@@ -23,6 +25,8 @@ module.exports = function register(socket, deps) {
         return;
       }
 
+      // Bots take any empty seat, so a round can always be played out.
+      if (!context.room.party && fillBots) fillEmptySeats(context.room, context.room.botSkill);
       const readinessError = validateRoomReadiness(context.room);
       if (readinessError) {
         sendViolation(socket, 'game:start', readinessError);
@@ -52,6 +56,7 @@ module.exports = function register(socket, deps) {
         return;
       }
 
+      if (!context.room.party && fillBots) fillEmptySeats(context.room, context.room.botSkill);
       const readinessError = validateRoomReadiness(context.room);
       if (readinessError) {
         ackError(callback, readinessError);

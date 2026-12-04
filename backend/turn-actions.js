@@ -1,4 +1,5 @@
 const { resolveGuess, advanceTurn, toggleCardMark } = require('./game-engine');
+const { turkishOf } = require('./bots');
 
 // State changes for validated turn actions. Socket handlers and server-side bots
 // both go through these, so a bot move is indistinguishable from a human one.
@@ -10,11 +11,14 @@ module.exports = function createTurnActions(ctx) {
     const game = room.game;
     // `bot` marks a clue from the bilingual bot table: clients show it in the
     // reader's language. A person's clue is shown exactly as typed.
+    // A bot clue carries its Turkish name (`tr`), so clients need no clue table.
     const bot = Boolean(player.bot);
-    game.hint = { word, count, team: player.team, by: player.sessionId, at: Date.now(), ...(bot ? { bot } : {}) };
+    const tr = bot ? turkishOf(word) : null;
+    const flags = bot ? { bot, ...(tr ? { tr } : {}) } : {};
+    game.hint = { word, count, team: player.team, by: player.sessionId, at: Date.now(), ...flags };
     game.phase = 'guess';
     game.guessesRemaining = count + 1;
-    game.history.push({ type: 'hint', by: player.sessionId, team: player.team, word, count, at: Date.now(), ...(bot ? { bot } : {}) });
+    game.history.push({ type: 'hint', by: player.sessionId, team: player.team, word, count, at: Date.now(), ...flags });
     game.lastActionAt = Date.now();
     room.lastActiveAt = game.lastActionAt;
     io.to(room.code).emit('turn:hint_accepted', { team: game.currentTeam, hint: game.hint });
@@ -32,6 +36,11 @@ module.exports = function createTurnActions(ctx) {
       index: card.index, color: card.color, team: player.team, outcome: result.outcome, finished: game.phase === 'finished',
     });
     if (game.phase === 'finished') {
+      // Rounds won per colour in this room (a team swap swaps them too).
+      if (game.winner === 'red' || game.winner === 'blue') {
+        room.tally = { red: 0, blue: 0, ...(room.tally || {}) };
+        room.tally[game.winner] += 1;
+      }
       io.to(room.code).emit('game:finished', { winner: game.winner, loser: game.loser, reason: game.reason });
       clearPhaseTimerState(room);
       scheduleMvpTimeout(room);

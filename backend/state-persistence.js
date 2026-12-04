@@ -26,6 +26,8 @@ function saveState(rooms, stateFile = STATE_FILE) {
         match: room.match,
         chatMessages: room.chatMessages || [],
         blitzConfig: room.blitzConfig || null,
+        botSkill: room.botSkill || null,
+        tally: room.tally || null,
         players: [...room.players.values()].map((p) => ({
           ...p,
           connected: false,

@@ -7,6 +7,8 @@ const SCHEMAS = {
   },
   'room:create': {
     name: { type: 'string', optional: true, maxLength: 200 },
+    // Quick play: seat the creator with bots of this skill and deal at once.
+    bots: { type: 'string', optional: true, enum: ['easy', 'normal', 'hard'] },
   },
   'room:join': {
     code: { type: 'string', optional: false, maxLength: 32 },
@@ -22,6 +24,9 @@ const SCHEMAS = {
   'room:bot_add': {
     team: { type: 'string', optional: false, enum: ['red', 'blue'] },
     skill: { type: 'string', optional: true, enum: ['easy', 'normal', 'hard'] },
+  },
+  'room:bot_skill': {
+    skill: { type: 'string', optional: false, enum: ['easy', 'normal', 'hard'] },
   },
   'room:bot_remove': {
     sessionId: { type: 'string', optional: false, maxLength: 128 },
@@ -79,6 +84,7 @@ const SCHEMAS = {
   'voice:mute': {
     muted: { type: 'boolean', optional: false },
   },
+  'net:ping': {},
   'chat:send': {
     text: { type: 'string', optional: false, maxLength: 200 },
   },
