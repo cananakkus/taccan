@@ -59,6 +59,14 @@ function commonPrefix(a, b) {
   return i;
 }
 
+// A rough English stem, for spotting a repeated clue (SEASONED after SEASONING).
+function stemOf(word) {
+  for (const suffix of ['INGS', 'ING', 'IES', 'ED', 'ES', 'ER', 'S', 'Y']) {
+    if (word.endsWith(suffix) && word.length - suffix.length >= 4) return word.slice(0, -suffix.length);
+  }
+  return word;
+}
+
 // Same family as a board word (contains it, or shares most of its stem).
 function sameFamily(a, b) {
   if (a.length >= 3 && b.includes(a)) return true;
@@ -238,7 +246,7 @@ function chooseClue(game, bot, rng = Math.random) {
   // Earlier clues of this team, so a clue (or its plural, VEGETABLE after
   // VEGETABLES) is not said again.
   const said = game.history.filter((entry) => entry.type === 'hint' && entry.team === team).map((entry) => String(entry.word).toUpperCase());
-  const repeats = (clue) => said.filter((word) => word === clue || sameFamily(word, clue)).length;
+  const repeats = (clue) => said.filter((word) => word === clue || sameFamily(word, clue) || stemOf(word) === stemOf(clue)).length;
   const ownOpen = open.filter((card) => card.color === team);
   const rate = (risk) => {
     const options = [];

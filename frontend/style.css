@@ -3975,5 +3975,6 @@ html[data-theme="dark"] .room-screen .lobby-tools button { color: var(--ink); }
 }
 /* The home sheet keeps clear of the page bottom on 900 px tall screens with a two-line subtitle. */
 @media (min-height: 601px) and (max-height: 940px) {
-  .join-card { padding-top: 34px; }
+  .join-card { padding-top: 30px; }
+  .join-card .join-header { margin-bottom: 22px; }
 }

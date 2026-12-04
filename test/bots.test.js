@@ -117,3 +117,16 @@ test('hard spymasters avoid the assassin and skill changes results', () => {
   assert.ok(hardWins >= 60, `hard won ${hardWins}/80`);
   assert.ok(easyAssassins > hardAssassins, `${easyAssassins} vs ${hardAssassins}`);
 });
+
+test('bots rarely repeat a clue, counting plurals and endings (SEASONED after SEASONING)', () => {
+  const stem = (word) => { for (const s of ['INGS', 'ING', 'IES', 'ED', 'ES', 'ER', 'S', 'Y']) if (word.endsWith(s) && word.length - s.length >= 4) return word.slice(0, -s.length); return word; };
+  let repeats = 0;
+  for (let seed = 200; seed < 240; seed += 1) {
+    const game = playRound('normal', 'hard', seed);
+    for (const team of ['red', 'blue']) {
+      const stems = game.history.filter((e) => e.type === 'hint' && e.team === team).map((e) => stem(e.word));
+      repeats += stems.length - new Set(stems).size;
+    }
+  }
+  assert.ok(repeats <= 4, `${repeats} repeated clues in 40 games`);
+});
