@@ -1,23 +1,22 @@
+# Murmur on its own (local play). On Play it runs as the `murmur` service of the
+# play-party compose project (wleeaf/play/platform/party/compose.yml).
 services:
-  taccan:
+  murmur:
     build: .
     ports:
       - "${PORT:-3000}:3000"
     environment:
-      HOST: 0.0.0.0
-      STATE_FILE: /app/state/.taccan-state.json
-      CORS_ORIGIN: ${CORS_ORIGIN:-https://play.wleeaf.dev}
+      PARTY_SECRET: ${PARTY_SECRET:-}
       PLAY_ACCOUNT_SECRET: ${PLAY_ACCOUNT_SECRET:-}
-      TURN_HOST: ${TURN_HOST:-}
-      TURN_SHARED_SECRET: ${TURN_SHARED_SECRET:-}
-      TURN_USERNAME: ${TURN_USERNAME:-}
-      TURN_CREDENTIAL: ${TURN_CREDENTIAL:-}
       VOICE_SERVICE_URL: ${VOICE_SERVICE_URL:-}
       VOICE_SERVICE_KEY: ${VOICE_SERVICE_KEY:-}
-      VOICE_CREDENTIAL_TTL_SECONDS: ${VOICE_CREDENTIAL_TTL_SECONDS:-600}
+      TURN_HOST: ${TURN_HOST:-}
+      TURN_SHARED_SECRET: ${TURN_SHARED_SECRET:-}
     volumes:
-      - room-state:/app/state
+      - murmur-data:/data
+    read_only: true
+    tmpfs: [/tmp]
     stop_grace_period: 15s
     restart: unless-stopped
 volumes:
-  room-state:
+  murmur-data:

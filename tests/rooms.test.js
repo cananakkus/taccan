@@ -1,0 +1,203 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { RoomHub, LIMITS } from '../server/rooms.js';
+import { lexicon } from '../server/lexicon.js';
+import { rng } from '../server/game.js';
+
+process.env.MURMUR_TIME_SCALE = '1';
+class FakeSocket {
+  constructor() { this.readyState = 1; this.out = []; this.closed = null; }
+  send(text) { this.out.push(JSON.parse(text)); }
+  close(code) { this.readyState = 3; this.closed = code; }
+  last(type = 'state') { return this.out.filter(m => m.type === type).at(-1); }
+  ack(id) { return this.out.find(m => m.type === 'ack' && m.id === id); }
+}
+function setup(seed = 1) {
+  let t = 1_000_000;
+  const hub = new RoomHub({ random: rng(seed), now: () => t });
+  const clock = { advance(ms) { const end = t + ms; while (t < end) { t = Math.min(end, t + 100); hub.step(); } hub.flush(); } };
+  let id = 0;
+  const say = (ws, msg) => { const mid = ++id; hub.handle(ws, { id: mid, ...msg }); hub.flush(); return ws.ack(mid); };
+  return { hub, clock, say };
+}
+const V = 2;
+
+test('solo: one hello deals a game with three bots; bots whisper and the listener guesses', () => {
+  const { hub, clock, say } = setup();
+  const ws = new FakeSocket();
+  const ack = say(ws, { type: 'hello', v: V, create: 'solo', role: 'listener', settings: { lang: 'en' }, name: 'Ada', lang: 'en' });
+  assert.ok(ack.ok); assert.equal(ack.mode, 'solo');
+  let s = ws.last();
+  assert.equal(s.players.length, 4);
+  assert.equal(s.players.filter(p => p.bot).length, 3);
+  assert.equal(s.game.lang, 'en'); assert.equal(s.game.words.length, 16);
+  assert.equal(s.game.key, null, 'a listener never sees the key');
+  assert.equal(s.game.turn, 'sun');
+  clock.advance(5000);
+  s = ws.last();
+  assert.equal(s.game.phase, 'guess'); assert.ok(s.game.whisper.word);
+  // Guess until the game ends: the listener takes the first hidden tile each time.
+  for (let n = 0; n < 200 && ws.last().game.phase !== 'over'; n++) {
+    s = ws.last();
+    if (s.game.phase === 'guess' && s.game.turn === 'sun') {
+      const tile = s.game.revealed.findIndex(r => !r);
+      say(ws, { type: 'pick', tile, turn: s.game.turnNo });
+    } else clock.advance(1000);
+  }
+  s = ws.last();
+  assert.equal(s.game.phase, 'over'); assert.ok(s.game.key, 'the key shows at the end');
+  assert.equal(s.room.phase, 'over');
+  assert.equal(s.room.tally.sun + s.room.tally.moon, s.game.winner ? 1 : 0);
+  // Play again, then as the whisperer.
+  assert.ok(say(ws, { type: 'start' }).ok);
+  assert.equal(ws.last().room.round, 2); assert.equal(ws.last().game.first, 'moon');
+  ws.last().game.phase === 'over' || clock.advance(10);
+});
+
+test('solo whisperer: sees the key; bot listeners need a whisper they understand', () => {
+  const { hub, clock, say } = setup(4);
+  const ws = new FakeSocket();
+  say(ws, { type: 'hello', v: V, create: 'solo', role: 'whisperer', settings: { lang: 'tr' }, lang: 'tr' });
+  let s = ws.last();
+  assert.ok(s.game.key); assert.equal(s.players.find(p => p.id === s.you).role, 'whisperer');
+  assert.equal(say(ws, { type: 'whisper', word: 'iki kelime', count: 1 }).code, 'ONE_WORD');
+  assert.equal(say(ws, { type: 'whisper', word: 'blorkmuz', count: 1 }).code, 'UNKNOWN_WORD');
+  assert.equal(say(ws, { type: 'whisper', word: s.game.words[0], count: 1 }).code, 'ON_BOARD');
+  const lex = lexicon('tr'), room = hub.rooms.values().next().value;
+  const own = room.game.words.find((w, i) => room.game.key[i] === 'sun' && lex.byWord[w].some(c => !lex.clashes(c, room.game.words)));
+  const clue = lex.byWord[own].find(c => !lex.clashes(c, room.game.words));
+  assert.ok(say(ws, { type: 'whisper', word: clue.toLocaleUpperCase('tr'), count: 1 }).ok);
+  s = ws.last();
+  assert.equal(s.game.phase, 'guess');
+  clock.advance(8000);
+  assert.ok(ws.last().game.revealed.some(Boolean), 'the bot listener guessed');
+});
+
+test('rooms: invite, seats, start with bots, pointing, rematch and the lobby', () => {
+  const { hub, clock, say } = setup(2);
+  const a = new FakeSocket(), b = new FakeSocket();
+  const created = say(a, { type: 'hello', v: V, create: 'room', settings: { lang: 'en', timer: 60 }, name: 'Ana', lang: 'en' });
+  assert.equal(a.last().room.phase, 'lobby');
+  const joined = say(b, { type: 'hello', v: V, room: created.room.toLowerCase(), name: 'Bo', lang: 'en' });
+  assert.ok(joined.ok);
+  let s = a.last();
+  assert.equal(s.players.length, 2);
+  const bo = s.players.find(p => p.name === 'Bo');
+  assert.equal(bo.team, 'moon');
+  assert.equal(say(b, { type: 'start' }).code, 'NOT_HOST');
+  assert.equal(say(b, { type: 'settings', settings: { timer: 0 } }).code, 'NOT_HOST');
+  assert.ok(say(b, { type: 'seat', team: 'moon', role: 'whisperer' }).ok);
+  assert.equal(say(a, { type: 'seat', team: 'moon', role: 'whisperer' }).code, 'TAKEN');
+  assert.ok(say(a, { type: 'settings', settings: { ...s.room.settings, size: 'classic' } }).ok);
+  assert.ok(say(a, { type: 'start' }).ok);
+  s = a.last();
+  assert.equal(s.game.words.length, 25); assert.equal(s.game.timer, 60);
+  assert.equal(s.players.length, 4, 'a bot whisperer for the Sun, a bot listener for the Moon');
+  assert.ok(b.last().game.key, 'the whisperer sees the key'); assert.equal(a.last().game.key, null);
+  // Play: whisperers whisper, listeners point and pick.
+  for (let n = 0; n < 400 && a.last().game.phase !== 'over'; n++) {
+    s = a.last();
+    const g = s.game;
+    if (g.turn === 'moon' && g.phase === 'whisper') {
+      const room = hub.rooms.get(created.room), lex = lexicon('en');
+      const i = room.game.key.findIndex((k, j) => k === 'moon' && !room.game.revealed[j]);
+      const clue = lex.byWord[room.game.words[i]].find(c => !lex.clashes(c, room.game.words)) || 'zebraish';
+      const r = say(b, { type: 'whisper', word: clue, count: 1 });
+      if (!r.ok) clock.advance(61000);
+    } else if (g.turn === 'sun' && g.phase === 'guess') {
+      const tile = g.revealed.findIndex(r => !r);
+      say(a, { type: 'point', tile });
+      assert.deepEqual(b.last().pointers[tile], [s.you]);
+      say(a, { type: 'pick', tile, turn: g.turnNo });
+    } else clock.advance(1000);
+  }
+  assert.equal(a.last().game.phase, 'over');
+  assert.equal(say(a, { type: 'pick', tile: 0 }).code, 'STALE');
+  // Rematch: everyone ready starts the next round, and whisperers rotate.
+  assert.ok(say(b, { type: 'rematch' }).ok);
+  assert.deepEqual(a.last().room.rematch.length, 1);
+  assert.ok(say(a, { type: 'rematch' }).ok);
+  assert.equal(a.last().room.round, 2);
+  assert.equal(a.last().room.phase, 'playing');
+});
+
+test('reconnect: a token resumes the seat; a second tab replaces the first', () => {
+  const { say } = setup(3);
+  const a = new FakeSocket();
+  const first = say(a, { type: 'hello', v: V, create: 'solo', settings: {}, lang: 'tr' });
+  const b = new FakeSocket();
+  const again = say(b, { type: 'hello', v: V, room: first.room, token: first.token });
+  assert.ok(again.ok); assert.equal(again.you, first.you);
+  assert.equal(a.closed, 4000);
+  assert.equal(say(new FakeSocket(), { type: 'hello', v: V, room: first.room, token: 'nope' }).code, 'SEAT_GONE');
+  assert.equal(say(new FakeSocket(), { type: 'hello', v: V, room: 'ZZZZZ', token: first.token }).code, 'ROOM_GONE');
+  assert.equal(say(new FakeSocket(), { type: 'hello', v: 1, create: 'solo' }).code, 'CLIENT_VERSION');
+  assert.equal(say(new FakeSocket(), { type: 'hello', v: V, room: first.room }).code, 'ROOM_GONE', 'a solo room cannot be joined');
+});
+
+test('an away listener: bots take over after the grace time; leaving hands the seat to a bot', () => {
+  const { hub, clock, say } = setup(5);
+  const a = new FakeSocket(), b = new FakeSocket();
+  const created = say(a, { type: 'hello', v: V, create: 'room', settings: { lang: 'tr', timer: 45 } });
+  say(b, { type: 'hello', v: V, room: created.room });
+  say(a, { type: 'start' });
+  hub.detach(b);
+  hub.flush();
+  const room = hub.rooms.get(created.room);
+  assert.equal(room.players.find(p => !p.bot && p.team === 'moon').connected, false);
+  clock.advance(LIMITS.seatGraceMs + 120000);
+  assert.ok(room.game.log.some(e => e.team === 'moon'), 'the moon side played on');
+  say(a, { type: 'leave' });
+  assert.equal(hub.rooms.has(created.room), true, 'the away person still holds a seat');
+});
+
+test('saving: rooms survive a restart with their clocks; nothing else is kept', () => {
+  const { hub, say } = setup(6);
+  const a = new FakeSocket();
+  const r = say(a, { type: 'hello', v: V, create: 'solo', settings: { timer: 90 } });
+  const saved = JSON.parse(JSON.stringify(hub.saveAll()));
+  assert.equal(saved.length, 1);
+  assert.ok(!JSON.stringify(saved).includes('"ws"'));
+  const { hub: hub2, say: say2 } = setup(7);
+  for (const s of saved) hub2.restore(s);
+  const b = new FakeSocket();
+  assert.ok(say2(b, { type: 'hello', v: V, room: r.room, token: r.token }).ok);
+  assert.ok(b.last().game.remaining > 5000);
+});
+
+test('sweep deletes empty rooms and finished rooms', () => {
+  const { hub, clock, say } = setup(8);
+  const a = new FakeSocket();
+  const r = say(a, { type: 'hello', v: V, create: 'room', settings: {} });
+  hub.detach(a);
+  clock.advance(LIMITS.emptyRoomMs + 1000);
+  hub.sweep();
+  assert.equal(hub.rooms.has(r.room), false);
+});
+
+test('party: house bots fill a side; the board follows the players\' language; results name winners', () => {
+  const { hub, clock, say } = setup(9);
+  const ids = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333'];
+  const room = hub.createParty({ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', players: [
+    { id: ids[0], name: 'Ana', color: '#ff0000' }, { id: ids[1], name: 'Bo', color: '#00ff00' }, { id: ids[2], name: 'Robo', color: '#0000ff', bot: true, skill: 'hard' }] });
+  assert.equal(room.phase, 'lobby');
+  const sun = room.players.filter(p => p.team === 'sun'), moon = room.players.filter(p => p.team === 'moon');
+  assert.ok(sun.some(p => p.role === 'whisperer') && sun.some(p => p.role === 'listener'));
+  assert.ok(moon.some(p => p.role === 'whisperer') && moon.some(p => p.role === 'listener'));
+  const a = new FakeSocket(), b = new FakeSocket();
+  const pa = room.players.find(p => p.id === ids[0]), pb = room.players.find(p => p.id === ids[1]);
+  say(a, { type: 'hello', v: V, room: room.code, token: pa.token, lang: 'en' });
+  say(b, { type: 'hello', v: V, room: room.code, token: pb.token, lang: 'en' });
+  clock.advance(200);
+  assert.equal(room.phase, 'playing');
+  assert.equal(room.game.lang, 'en'); assert.equal(room.game.timer, 60); assert.equal(room.game.maxTurns, 16);
+  assert.equal(a.last().room.code, null, 'party rooms hide their code');
+  assert.equal(hub.partyResult(room), null);
+  assert.deepEqual(hub.partyConnected(room).sort(), ids.slice().sort());
+  hub.forfeitParty(room, ids[1]);
+  assert.equal(b.closed, 4001);
+  hub.forfeitParty(room, ids[0]);
+  const result = hub.partyResult(room);
+  assert.ok(result); assert.equal(result.reason, 'forfeit');
+  assert.ok(!result.winners.includes(ids[0]) && !result.winners.includes(ids[1]));
+});

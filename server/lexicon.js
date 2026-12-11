@@ -1,0 +1,44 @@
+// The association tables (lexicon/<lang>.json, built by tools/lexicon/build.mjs): the
+// board words, and for every known whisper how strongly it points at each board word.
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { fold, bases, clash, upper } from '../src/words.js';
+
+// Words that never go on the board: they are the game's own names (Sun, Moon, Cloud).
+const EXCLUDE = { tr: ['güneş', 'ay', 'bulut', 'tutulma'], en: ['sun', 'moon', 'cloud', 'eclipse'] };
+// Whispers bots never give: spy-game vocabulary that belongs to another game's identity, and
+// English words that slipped into the Turkish table.
+const UNSAID = { tr: ['casus', 'ajan', 'suikastçı', 'suikast', 'tetikçi', 'kod', 'şifre', 'zoo', 'popcorn', 'postal', 'browni'], en: ['spy', 'spymaster', 'agent', 'operative', 'assassin', 'codename', 'codenames', 'hitman'] };
+
+export class Lexicon {
+  constructor(data) {
+    this.lang = data.lang;
+    this.words = data.words.map(w => fold(w, this.lang));
+    this.display = data.words.map(w => upper(w, this.lang));
+    this.pool = this.words.map((w, i) => i).filter(i => !EXCLUDE[this.lang].includes(this.words[i]));
+    this.links = new Map();       // clue -> Map(word index -> strength 0..1)
+    this.byWord = this.words.map(() => []); // word index -> sayable clues that point at it clearly
+    for (const [clue, list] of Object.entries(data.clues)) this.links.set(clue, new Map(list.map(([w, s]) => [w, s / 100])));
+    this.say = new Set(data.say.filter(c => !UNSAID[this.lang].includes(c)));
+    for (const clue of this.say) for (const [w, s] of this.links.get(clue) || []) if (s >= 0.5) this.byWord[w].push(clue);
+    this.wordIndex = new Map(this.words.map((w, i) => [w, i]));
+  }
+  strength(clue, word) { return this.links.get(clue)?.get(word) || 0; }
+  // The known whisper a typed word stands for (its own form, else a base form), or null.
+  understand(typed) {
+    const word = fold(typed, this.lang);
+    for (const form of bases(word, this.lang)) if (this.links.has(form)) return form;
+    return null;
+  }
+  // Whether a whisper is a word on this board or a form of one.
+  clashes(clue, board, strict = false) { return board.some(w => clash(clue, this.words[w], this.lang, strict)); }
+}
+
+const cache = new Map();
+export function lexicon(lang) {
+  if (!cache.has(lang)) {
+    const file = fileURLToPath(new URL(`../lexicon/${lang}.json`, import.meta.url));
+    cache.set(lang, new Lexicon(JSON.parse(readFileSync(file, 'utf8'))));
+  }
+  return cache.get(lang);
+}

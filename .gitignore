@@ -1,20 +1,12 @@
-node_modules
-npm-debug.log*
-.DS_Store
-CLAUDE.md
-.taccan-state.json
-frontend/dist/
-.codex
-.playwright-mcp/
-.env
-.env.local
-.env.*.local
-coverage/
-
-# Browser test artifacts
-test-results/
-playwright-report/
-
-# Test scratch and QA screenshots
+node_modules/
+dist/
 data/
 artifacts/
+CLAUDE.md
+.env
+.env.*
+npm-debug.log*
+.DS_Store
+test-results/
+.codex
+.playwright-mcp/

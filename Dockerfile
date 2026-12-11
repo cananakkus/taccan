@@ -1,21 +1,25 @@
-FROM node:22-alpine AS builder
+# Build inputs are named one by one: add any new file or folder the build needs here.
+FROM node:22-alpine AS build
 WORKDIR /app
-COPY --chown=node:node package*.json ./
+COPY package.json package-lock.json ./
 RUN npm ci
-COPY backend/ backend/
-COPY frontend/ frontend/
-COPY tsconfig.json ./
-RUN npm run build
+COPY index.html vite.config.js ./
+COPY public/ public/
+COPY src/ src/
+RUN npm run build && chmod -R a+rX dist
 
 FROM node:22-alpine
 WORKDIR /app
-COPY --chown=node:node package*.json ./
-RUN npm ci --omit=dev
-COPY --chown=node:node --from=builder /app/backend/ backend/
-COPY --chown=node:node --from=builder /app/frontend/dist/ frontend/dist/
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 STATE_FILE=/data/rooms.json PARTY_DATA_FILE=/data/party.sqlite
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+COPY server/ server/
+COPY src/rules.js src/words.js src/
+COPY lexicon/ lexicon/
+COPY --from=build /app/dist/ dist/
 RUN mkdir -p /data && chown node:node /data
-ENV HOST=0.0.0.0 NODE_ENV=production STATE_FILE=/data/rooms.json PARTY_DATA_FILE=/data/party.sqlite
 USER node
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-CMD ["node", "backend/server.js"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD node -e "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+STOPSIGNAL SIGTERM
+CMD ["node", "server/server.js"]
