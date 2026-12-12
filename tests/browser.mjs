@@ -1,5 +1,5 @@
 // End-to-end checks in headless Chromium against a production build (run `npm run build` first):
-// solo games as Listener and as Whisperer in Turkish and English, a two-browser room, a Play
+// solo games as guesser and as clue giver in Turkish and English, a two-browser room, a Play
 // party match (the hub's launch call is stubbed), and a reconnect on a 1.5 s round-trip line.
 // Every step leaves a screenshot in OUT for review, and every screen is checked to fit without
 // scrolling. Playwright is not a dependency: point PLAYWRIGHT at an install if it is elsewhere.
@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { lagline } from './lagline.js';
-import { chooseWhisper } from '../server/bots.js';
+import { chooseClue } from '../server/bots.js';
 import { lexicon } from '../server/lexicon.js';
 import { fold } from '../src/words.js';
 
@@ -56,7 +56,7 @@ async function fits(page, label) {
     const vw = innerWidth, vh = innerHeight, bad = [];
     if (document.scrollingElement.scrollHeight > vh + 1) bad.push(`page scrolls ${document.scrollingElement.scrollHeight}>${vh}`);
     const visible = el => el && !el.closest('[hidden]') && el.getClientRects().length;
-    for (const sel of ['#board', '#actions', '.topbar', '#turn', '#whisperCard', '.home-card', '#lobbyTeams', '#startButton', '#resultCard']) {
+    for (const sel of ['#board', '#actions', '.topbar', '#turn', '#clueCard', '.home-card', '#lobbyTeams', '#startButton', '#resultCard']) {
       const el = document.querySelector(sel); if (!visible(el)) continue;
       const b = el.getBoundingClientRect();
       if (b.bottom > vh + 1 || b.right > vw + 1 || b.left < -1 || b.top < -1) {
@@ -74,10 +74,10 @@ async function fits(page, label) {
   if (r.length) throw Error(`${label}: ${r.join('; ')}`);
 }
 
-// A human Listener: picks the tile the whisper points at most (from the same table bots use,
-// as a person who knows the language would), and stops after the count.
+// A human guesser: picks the card the clue points at most (from the same table bots use,
+// as a person who knows the language would), and stops after the number.
 function bestTile(s) {
-  const g = s.game, lex = lexicon(g.lang), w = fold(g.whisper.word, g.lang);
+  const g = s.game, lex = lexicon(g.lang), w = fold(g.clue.word, g.lang);
   const index = new Map(lex.words.map((x, i) => [x, i]));
   let best = -1, score = -1;
   g.words.forEach((word, i) => {
@@ -87,27 +87,30 @@ function bestTile(s) {
   });
   return best;
 }
+// Marks a card, then reveals it with the ✓ on it.
 async function tap(page, i) {
   const tile = page.locator('#board .tile').nth(i);
-  await tile.click();
-  await sleep(250);
-  await tile.click();
+  if (!(await tile.getAttribute('class')).split(' ').includes('mine')) await tile.click();
+  await tile.locator('.ok').waitFor({ state: 'visible', timeout: 5000 });
+  await sleep(200);
+  await tile.locator('.ok').click();
 }
-async function listenTurn(page, s) {
-  const g = s.game;
-  if (g.picks >= g.whisper.count) { await page.click('#endTurn'); return; }
+async function guessTurn(page, s) {
+  const g = s.game, n = g.clue.count;
+  const enough = typeof n === 'number' && n > 0 ? g.picks >= n : g.picks >= 1;
+  if (enough) { await page.click('#endTurn'); return; }
   await tap(page, bestTile(s));
 }
-// A Whisperer: asks the same planner the bots use (it sees only what this player sees: the key).
-async function whisperTurn(page, s, skill = 'normal') {
+// A clue giver: asks the same planner the bots use (it sees only what this player sees: the key).
+async function clueTurn(page, s, skill = 'normal') {
   const g = s.game, lex = lexicon(g.lang);
   const index = new Map(lex.words.map((x, i) => [x, i]));
-  const game = { words: g.words.map(w => index.get(fold(w, g.lang))), key: g.key, revealed: g.revealed, log: [], lang: g.lang };
+  const game = { words: g.words.map(w => index.get(fold(w, g.lang))), key: g.key, revealed: g.revealed, log: g.log.map(e => ({ ...e, word: e.word && fold(e.word, g.lang) })), lang: g.lang };
   const me = s.players.find(p => p.id === s.you);
-  const choice = chooseWhisper(game, lex, me.team, skill, Math.random);
-  await page.fill('#whisperInput', choice.word);
+  const choice = chooseClue(game, lex, me.team, skill, Math.random);
+  await page.fill('#clueInput', choice.word);
   await page.click(`#counts button[data-n="${choice.count}"]`);
-  await page.click('#whisperSend');
+  await page.click('#clueSend');
   return choice;
 }
 // Plays a page's seat until the round ends; `every` runs after each move (screenshots).
@@ -121,8 +124,8 @@ async function play(page, label, { every, limit = 240000 } = {}) {
     const me = s.players.find(p => p.id === s.you);
     const mine = me && s.game.turn === me.team;
     let moved = false;
-    if (mine && s.game.phase === 'whisper' && me.role === 'whisperer' && await page.isVisible('#whisperForm')) { await whisperTurn(page, s); moved = true; }
-    else if (mine && s.game.phase === 'guess' && me.role === 'listener' && await page.isVisible('#guessBar')) { await listenTurn(page, s); moved = true; }
+    if (mine && s.game.phase === 'clue' && me.role === 'giver' && await page.isVisible('#clueForm')) { await clueTurn(page, s); moved = true; }
+    else if (mine && s.game.phase === 'guess' && me.role === 'guesser' && await page.isVisible('#guessBar')) { await guessTurn(page, s); moved = true; }
     // After a move, wait for the server to take it (not just any update, such as a pointer).
     const g = s.game;
     if (moved) await until(page, n => n.game.turnNo !== g.turnNo || n.game.phase !== g.phase || n.game.picks !== g.picks || n.room.round !== s.room.round, 60000, `${label}: the move to land`);
@@ -131,49 +134,68 @@ async function play(page, label, { every, limit = 240000 } = {}) {
   }
   throw Error(`${label}: the round did not end`);
 }
-const summary = s => `${s.game.winner || 'draw'} by ${s.game.reason}, found sun ${s.game.found.sun}/${s.game.total.sun} moon ${s.game.found.moon}/${s.game.total.moon}, ${s.game.turnNo} turns`;
+const summary = s => `${s.game.winner || 'draw'} by ${s.game.reason}, left orange ${s.game.left.orange}/${s.game.total.orange} blue ${s.game.left.blue}/${s.game.total.blue}, ${s.game.turnNo} turns`;
+const myGuess = s => { const me = s.players.find(p => p.id === s.you); return s.game.phase === 'guess' && s.game.turn === me.team; };
 
 const scenarios = {
-  async soloListener(lang = 'tr', device = PHONE, tag = 'phone') {
+  async soloGuesser(lang = 'tr', device = PHONE, tag = 'phone') {
     const page = await open(device, `${BASE}?lang=${lang}`, lang);
     await fits(page, 'home'); await shot(page, `solo-${lang}-${tag}-1-home`);
     await page.click('#playNow');
     let s = await until(page, s => s.game, 10000, 'a game');
-    await fits(page, 'game'); await shot(page, `solo-${lang}-${tag}-2-whispering`);
-    s = await until(page, s => s.game.phase === 'guess', 20000, 'the first whisper');
-    await sleep(700); await shot(page, `solo-${lang}-${tag}-3-whisper`);
-    const pointed = bestTile(s);
-    await page.locator('#board .tile').nth(pointed).click(); await sleep(300);
-    await fits(page, 'guess'); await shot(page, `solo-${lang}-${tag}-4-pointed`);
-    await page.locator('#board .tile').nth(pointed).click(); await sleep(500);
+    await sleep(500); await fits(page, 'game'); await shot(page, `solo-${lang}-${tag}-2-start`);
+    s = await until(page, s => myGuess(s), 40000, 'our first clue');
+    await sleep(700); await shot(page, `solo-${lang}-${tag}-3-clue`);
+    const marked = bestTile(s);
+    await page.locator('#board .tile').nth(marked).click(); await sleep(400);
+    await fits(page, 'guess'); await shot(page, `solo-${lang}-${tag}-4-marked`);
+    await page.locator('#board .tile').nth(marked).locator('.ok').click(); await sleep(500);
     await shot(page, `solo-${lang}-${tag}-5-reveal`);
-    let picked = 0;
-    s = await play(page, `solo ${lang}`, { every: async n => { if (n === 6) { await sleep(400); await shot(page, `solo-${lang}-${tag}-6-midgame`); } picked = n; } });
+    s = await play(page, `solo ${lang}`, { every: async n => { if (n === 6) { await sleep(400); await shot(page, `solo-${lang}-${tag}-6-midgame`); if (await page.isVisible('#logButton')) { await page.click('#logButton'); await sleep(300); await shot(page, `solo-${lang}-${tag}-6b-log`); await page.click('#closeLog'); } } } });
     await sleep(1800); await fits(page, 'result'); await shot(page, `solo-${lang}-${tag}-7-result`);
-    await page.click('[data-act="peek"]'); await sleep(300); await shot(page, `solo-${lang}-${tag}-8-board`);
+    await page.click('[data-act="peek"]'); await sleep(300); await shot(page, `solo-${lang}-${tag}-8-key`);
     await page.click('[data-act="peek"]');
     await page.click('[data-act="again"]');
     const again = await until(page, n => n.room.round === 2 && n.game.phase !== 'over', 10000, 'a second round');
-    results.push(`solo listener ${lang} ${tag}: ${summary(s)}; round 2 dealt (${again.game.first} starts)`);
+    results.push(`solo guesser ${lang} ${tag}: ${summary(s)}; round 2 dealt (${again.game.first} starts)`);
     return page;
   },
-  async soloWhisperer(lang = 'en', device = PHONE, tag = 'phone') {
+  async soloGiver(lang = 'en', device = PHONE, tag = 'phone') {
     const page = await open(device, `${BASE}?lang=${lang}`, lang);
-    await page.click('#roleWhisper'); await page.click('#playNow');
+    await page.click('#roleGive'); await page.click('#playNow');
     await until(page, s => s.game && s.game.key, 10000, 'the key');
-    await page.waitForSelector('#whisperForm:not([hidden])');
-    await fits(page, 'whisper'); await shot(page, `whisper-${lang}-${tag}-1-key`);
-    await page.fill('#whisperInput', 'two words');
-    await page.click('#whisperSend'); await sleep(300);
-    await shot(page, `whisper-${lang}-${tag}-2-error`);
+    await sleep(400); await shot(page, `giver-${lang}-${tag}-0-start`);
+    await page.waitForSelector('#clueForm:not([hidden])', { timeout: 60000 });
+    await fits(page, 'clue'); await shot(page, `giver-${lang}-${tag}-1-key`);
+    await page.fill('#clueInput', 'two words');
+    await page.click('#counts button[data-n="2"]');
+    await page.click('#clueSend'); await sleep(300);
+    await shot(page, `giver-${lang}-${tag}-2-error`);
     const s0 = await state(page);
-    await page.fill('#whisperInput', s0.game.words[0]); await page.click('#whisperSend'); await sleep(300);
+    await page.fill('#clueInput', s0.game.words[0]); await page.click('#clueSend'); await sleep(400);
     const err = await page.textContent('#toast');
-    const said = [];
-    const s = await play(page, `whisper ${lang}`, { every: async (n, st) => { if (st.game.phase === 'whisper') said.push(st.game.turnNo); if (n === 1) { await sleep(2500); await shot(page, `whisper-${lang}-${tag}-3-bots-guess`); } } });
-    await sleep(1800); await shot(page, `whisper-${lang}-${tag}-4-result`);
-    const log = s.game.log.filter(e => e.team === 'sun' && e.word).map(e => `${e.word} ${e.count}`);
-    results.push(`solo whisperer ${lang} ${tag}: ${summary(s)}; whispers ${log.join(', ')}; board-word whisper refused with "${err}"`);
+    if (!(await state(page)).game || (await state(page)).game.phase !== 'clue') throw Error('a refused clue ended the turn');
+    const s = await play(page, `giver ${lang}`, { every: async n => { if (n === 1) { await sleep(2500); await shot(page, `giver-${lang}-${tag}-3-bots-guess`); } } });
+    await sleep(1800); await shot(page, `giver-${lang}-${tag}-4-result`);
+    const log = s.game.log.filter(e => e.team === 'orange' && e.word).map(e => `${e.word} ${e.count}`);
+    results.push(`solo clue giver ${lang} ${tag}: ${summary(s)}; clues ${log.join(', ')}; board-word clue refused with "${err}"`);
+    return page;
+  },
+  // The share image (1200×630): a guessing turn a few turns in, one card marked.
+  async og() {
+    const page = await open({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 2 }, `${BASE}?lang=en`, 'en');
+    await page.click('#playNow');
+    for (let i = 0; i < 400; i++) {
+      const s = await state(page);
+      if (s?.game && myGuess(s) && s.game.turnNo >= 3 && s.game.picks === 0 && s.game.clue.count >= 2 && s.game.left.orange + s.game.left.blue <= 14) break;
+      if (s?.game?.phase === 'over') { await page.click('[data-act="again"]'); await sleep(1500); continue; }
+      if (s?.game && myGuess(s) && await page.isVisible('#guessBar')) await guessTurn(page, s);
+      await sleep(500);
+    }
+    const s = await until(page, s => myGuess(s) && s.game.picks === 0, 60000, 'a guessing turn');
+    await page.locator('#board .tile').nth(bestTile(s)).click();
+    await sleep(900); await shot(page, 'og');
+    results.push(`og: clue ${s.game.clue.word} ${s.game.clue.count}, turn ${s.game.turnNo}`);
     return page;
   },
   async room() {
@@ -183,9 +205,9 @@ const scenarios = {
     const invite = await a.inputValue('#inviteUrl');
     await b.goto(invite);
     await until(a, s => s.players.length === 2, 10000, 'the friend');
-    await b.click('button.seat.join[data-team="moon"][data-role="whisperer"]');
-    await until(a, s => s.players.some(p => p.team === 'moon' && p.role === 'whisperer'), 5000, 'the seat');
-    await a.click('.seg[data-key="timer"] button[data-v="60"]');
+    await b.click('button.seat.join[data-team="blue"][data-role="giver"]');
+    await until(a, s => s.players.some(p => p.team === 'blue' && p.role === 'giver'), 5000, 'the seat');
+    await a.click('.seg[data-key="timer"] button[data-v="quick"]');
     await sleep(400);
     await fits(a, 'lobby'); await shot(a, 'room-1-lobby-phone'); await shot(b, 'room-1-lobby-desktop');
     // Voice: both join the call; the WebRTC mesh connects and the fake microphone's tone shows as speaking.
@@ -201,12 +223,24 @@ const scenarios = {
     await until(b, s => s.game, 10000, 'the start');
     await sleep(600); await shot(a, 'room-2-start-phone'); await shot(b, 'room-2-start-desktop');
     await fits(b, 'desktop game');
+    // A guesser's mark shows with their name to everyone before anyone reveals the card.
+    // Blue may start: its clue giver (the desktop page) gives the first clue.
+    for (let i = 0; i < 40; i++) {
+      const sb = await state(b);
+      if (myGuess(await state(a))) break;
+      if (sb.game.turn === 'blue' && sb.game.phase === 'clue' && await b.isVisible('#clueForm')) { await clueTurn(b, sb); await sleep(1500); } else await sleep(1000);
+    }
+    const sm = await until(a, s => myGuess(s), 60000, 'our guessing turn');
+    const mt = bestTile(sm);
+    await a.locator('#board .tile').nth(mt).click();
+    await until(b, s => s.marks?.[mt]?.length, 10000, 'the mark to show');
+    await sleep(400); await shot(a, 'room-2b-marked-phone'); await shot(b, 'room-2b-marked-desktop');
     const [sa] = await Promise.all([play(a, 'room A', { every: async n => { if (n === 3) { await shot(a, 'room-3-mid-phone'); await shot(b, 'room-3-mid-desktop'); } } }), play(b, 'room B')]);
     await sleep(1800); await shot(a, 'room-4-result-phone'); await shot(b, 'room-4-result-desktop');
     await a.click('[data-act="rematch-now"]');
     const r2 = await until(b, s => s.room.round === 2, 10000, 'the rematch');
-    const w2 = r2.players.filter(p => !p.bot && p.role === 'whisperer').map(p => p.name);
-    results.push(`room: voice connected both ways (${heard} speaking); ${summary(sa)}; rematch in one tap, round 2 whisperers (people): ${w2.join(', ') || 'none'}`);
+    const w2 = r2.players.filter(p => !p.bot && p.role === 'giver').map(p => p.name);
+    results.push(`room: voice connected both ways (${heard} speaking); marks show names; ${summary(sa)}; rematch in one tap, round 2 clue givers (people): ${w2.join(', ') || 'none'}`);
     for (const p of [a, b]) if (p.errors.length) throw Error(`room page errors: ${p.errors.join(' | ')}`);
     await a.context().close(); await b.context().close();
   },
@@ -231,7 +265,7 @@ const scenarios = {
     const [end] = await Promise.all(pages.map((p, i) => play(p, `party ${i}`, { limit: 600000 })));
     await sleep(1500); await shot(pages[0], 'party-2-result-phone');
     const g = await fetch(`${BASE}_party/matches/${id}`, { headers: { Authorization: `Bearer ${SECRET}` } }).then(r => r.json());
-    results.push(`party: board ${s.game.lang} ${s.game.cols}×${s.game.cols}, timer ${s.game.timer}s, ${s.players.length} seats; ${summary(end)}; contract status ${g.status}, winners ${g.result?.winners.length}, reason ${g.result?.reason}`);
+    results.push(`party: board ${s.game.lang} ${s.game.cols}×${s.game.cols}, timer ${s.game.timer}, ${s.players.length} seats; ${summary(end)}; contract status ${g.status}, winners ${g.result?.winners.length}, reason ${g.result?.reason}`);
     for (const p of pages) await p.context().close();
   },
   async lag() {
@@ -246,8 +280,8 @@ const scenarios = {
     await page.waitForSelector('#net:not([hidden])', { timeout: 5000 }).then(() => shot(page, 'lag-1-connecting')).catch(() => {});
     const s = await until(page, s => s.game, 30000, 'a game on a slow line');
     const dealt = Date.now() - t1;
-    await until(page, s => s.game.phase === 'guess', 30000, 'a whisper');
-    await listenTurn(page, await state(page));
+    await until(page, s => myGuess(s), 60000, 'our clue');
+    await guessTurn(page, await state(page));
     await sleep(2500);
     const room = s.room.code;
     line.drop();
@@ -269,15 +303,16 @@ const scenarios = {
       const page = await open(device, `${BASE}?lang=tr`, 'tr');
       await fits(page, `${tag} home`); await shot(page, `size-${tag}-1-home`);
       await page.click('#playNow');
-      await until(page, s => s.game && s.game.phase === 'guess', 20000, 'a whisper');
+      await until(page, s => s.game && myGuess(s), 40000, 'our clue');
       await sleep(600); await fits(page, `${tag} game`); await shot(page, `size-${tag}-2-game`);
       await page.click('#menuButton'); await sleep(300); await shot(page, `size-${tag}-3-menu`);
-      await page.click('.seg[data-key="board"] button[data-v="classic"]'); await page.click('#menuHelp'); await sleep(200); await shot(page, `size-${tag}-4-help`); await page.click('#gotIt');
+      await page.click('#menuHelp'); await sleep(200); await shot(page, `size-${tag}-4-help`); await page.click('#gotIt');
       await play(page, `${tag}`);
-      await sleep(1600); await page.click('[data-act="again"]');
-      await until(page, s => s.room.round === 2 && s.game.phase === 'guess', 30000, 'a classic board');
-      await sleep(600); await fits(page, `${tag} classic`); await shot(page, `size-${tag}-5-classic`);
-      results.push(`${tag}: quick and classic boards fit`);
+      await sleep(1600); await fits(page, `${tag} result`); await shot(page, `size-${tag}-5-result`);
+      await page.click('[data-act="swap"]');
+      await until(page, s => s.room.round === 2 && s.game.key && s.players.find(p => p.id === s.you).role === 'giver', 30000, 'the clue giver seat');
+      await sleep(600); await fits(page, `${tag} giver`); await shot(page, `size-${tag}-6-giver`);
+      results.push(`${tag}: home, guessing, menu, help, result and the clue giver's key fit`);
       if (page.errors.length) throw Error(`${tag} page errors: ${page.errors.join(' | ')}`);
       await page.context().close();
     }
@@ -286,9 +321,9 @@ const scenarios = {
 
 let failed = 0;
 const plan = [
-  ['soloListener', () => scenarios.soloListener('tr')], ['soloListener-en', () => scenarios.soloListener('en', DESK, 'desktop')],
-  ['soloWhisperer', () => scenarios.soloWhisperer('en')], ['soloWhisperer-tr', () => scenarios.soloWhisperer('tr', SMALL, 'small')],
-  ['room', () => scenarios.room()], ['party', () => scenarios.party()], ['sizes', () => scenarios.sizes()], ['lag', () => scenarios.lag()],
+  ['soloGuesser', () => scenarios.soloGuesser('tr')], ['soloGuesser-en', () => scenarios.soloGuesser('en', DESK, 'desktop')],
+  ['soloGiver', () => scenarios.soloGiver('en')], ['soloGiver-tr', () => scenarios.soloGiver('tr', SMALL, 'small')], ['soloGiver-desk', () => scenarios.soloGiver('en', DESK, 'desktop')],
+  ['room', () => scenarios.room()], ['party', () => scenarios.party()], ['sizes', () => scenarios.sizes()], ['lag', () => scenarios.lag()], ['og', () => scenarios.og()],
 ];
 for (const [name, run] of plan) {
   if (only.length && !only.some(o => name.startsWith(o))) continue;

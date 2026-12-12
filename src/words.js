@@ -1,5 +1,5 @@
 // Word forms shared by the server, the lexicon tools and the page: one way to
-// write a word for comparisons (fold), the rule that a whisper may not be a
+// write a word for comparisons (fold), the rule that a clue may not be a
 // word on the board or a form of one (clash), and the forms a typed Turkish or
 // English word may come back to (bases), so "kediler" finds KEDİ and "wolves"
 // finds WOLF.

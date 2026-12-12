@@ -50,14 +50,14 @@ test('server', async t => {
   });
   await t.test('solo game over the socket, played to the end', async () => {
     const c = new Client();
-    const hello = await c.ask({ type: 'hello', v: 2, create: 'solo', role: 'listener', settings: { lang: 'tr' }, lang: 'tr', name: 'Deniz' });
+    const hello = await c.ask({ type: 'hello', v: 3, create: 'solo', role: 'guesser', settings: { lang: 'tr' }, lang: 'tr', name: 'Deniz' });
     assert.ok(hello.ok);
     for (let n = 0; n < 300; n++) {
       const s = await c.wait(m => m.type === 'state' && m === c.state());
       if (s.game.phase === 'over') break;
-      if (s.game.turn === 'sun' && s.game.phase === 'guess') {
-        const r = await c.ask({ type: 'pick', tile: s.game.revealed.findIndex(x => !x), turn: s.game.turnNo });
-        if (!r.ok) assert.ok(['STALE', 'TAKEN'].includes(r.code), r.code);
+      if (s.game.turn === 'orange' && s.game.phase === 'guess') {
+        const r = s.game.picks >= 2 ? await c.ask({ type: 'pass', turn: s.game.turnNo }) : await c.ask({ type: 'pick', tile: s.game.revealed.findIndex(x => !x), turn: s.game.turnNo });
+        if (!r.ok) assert.ok(['STALE', 'TAKEN', 'NOT_NOW'].includes(r.code), r.code);
       } else await c.wait(m => m.type === 'state' && m.rev > s.rev);
     }
     assert.equal(c.state().game.phase, 'over');
@@ -67,8 +67,8 @@ test('server', async t => {
   });
   await t.test('voice: join, signal and leave between two people in a room', async () => {
     const a = new Client(), b = new Client();
-    const r = await a.ask({ type: 'hello', v: 2, create: 'room', settings: {}, name: 'A' });
-    await b.ask({ type: 'hello', v: 2, room: r.room, name: 'B' });
+    const r = await a.ask({ type: 'hello', v: 3, create: 'room', settings: {}, name: 'A' });
+    await b.ask({ type: 'hello', v: 3, room: r.room, name: 'B' });
     const ja = await a.ask({ type: 'voice:join' });
     assert.ok(ja.ok); assert.deepEqual(ja.peers, []);
     assert.ok(ja.iceServers.some(s => JSON.stringify(s.urls).includes('turn.example')));
@@ -95,8 +95,8 @@ test('server', async t => {
     const seat1 = (await party(`/_party/matches/${id}/join`, { player: p1 })).body, seat2 = (await party(`/_party/matches/${id}/join`, { player: p2 })).body;
     assert.ok(seat1.token && seat2.token);
     const a = new Client(), b = new Client();
-    assert.ok((await a.ask({ type: 'hello', v: 2, room: seat1.room, token: seat1.token, lang: 'en' })).ok);
-    assert.ok((await b.ask({ type: 'hello', v: 2, room: seat2.room, token: seat2.token, lang: 'en' })).ok);
+    assert.ok((await a.ask({ type: 'hello', v: 3, room: seat1.room, token: seat1.token, lang: 'en' })).ok);
+    assert.ok((await b.ask({ type: 'hello', v: 3, room: seat2.room, token: seat2.token, lang: 'en' })).ok);
     const s = await a.wait(m => m.type === 'state' && m.game);
     assert.equal(s.game.lang, 'en'); assert.equal(s.room.code, null); assert.equal(s.players.length, 4);
     assert.equal((await a.ask({ type: 'voice:join' })).code, 'PARTY');
@@ -111,13 +111,13 @@ test('server', async t => {
   });
   await t.test('a restart keeps a live room and its seat', async () => {
     const c = new Client();
-    const r = await c.ask({ type: 'hello', v: 2, create: 'solo', settings: { timer: 90 } });
+    const r = await c.ask({ type: 'hello', v: 3, create: 'solo', settings: { timer: 'relaxed' } });
     await stop();
     assert.ok(existsSync(join(dir, 'rooms.json')));
     await boot();
     assert.ok(!existsSync(join(dir, 'rooms.json')), 'the saved rooms are read once and deleted');
     const d = new Client();
-    assert.ok((await d.ask({ type: 'hello', v: 2, room: r.room, token: r.token })).ok);
+    assert.ok((await d.ask({ type: 'hello', v: 3, room: r.room, token: r.token })).ok);
     d.close();
   });
 });

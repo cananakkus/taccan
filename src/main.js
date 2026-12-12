@@ -1,7 +1,7 @@
 import './fonts.css';
 import './styles.css';
 import './voice-duck.js';
-import { PROTOCOL_VERSION, TEAMS, TIMERS, SKILLS, MAX_COUNT, COLORS, REACTIONS, cleanName, cleanColor, cleanSettings, cleanLang, DEFAULT_SETTINGS, other } from './rules.js';
+import { PROTOCOL_VERSION, TEAMS, TIMERS, SKILLS, COUNTS, UNLIMITED, COLORS, REACTIONS, cleanName, cleanColor, cleanSettings, cleanLang, DEFAULT_SETTINGS, other } from './rules.js';
 import { translator } from './i18n.js';
 import { Sound } from './sound.js';
 import { Voice } from './voice.js';
@@ -28,7 +28,7 @@ let lang = cleanLang(params.get('lang') || store.get('lang', navLang));
 let t = translator(lang);
 let identity = { name: cleanName(store.get('name', ''), ''), color: cleanColor(store.get('color', COLORS[Math.floor(Math.random() * COLORS.length)])) };
 let prefs = cleanSettings(store.get('settings', null), { ...DEFAULT_SETTINGS, lang });
-let soloRole = store.get('role', 'listener') === 'whisperer' ? 'whisperer' : 'listener';
+let soloRole = store.get('role', 'guesser') === 'giver' ? 'giver' : 'guesser';
 const sound = new Sound(store.get('sound', true) !== false);
 if (party) identity = { name: cleanName(party.name, identity.name, 18), color: party.color || identity.color };
 store.set('color', identity.color);
@@ -94,16 +94,15 @@ function onMessage(msg) {
   if (msg.type === 'state') { receive(msg); return; }
   if (msg.type === 'error') { toast(t(msg.code), 'bad'); return; }
   if (msg.type === 'react') { floatReaction(msg); return; }
-  if (msg.type === 'puzzled') { const p = view?.players.find(q => q.id === msg.by); if (p) toast(t('puzzled', { name: p.name })); return; }
   if (msg.type === 'replaced') return;
   if (msg.type === 'voice:signal') voice?.signal(msg);
   else if (msg.type === 'voice:peer_joined') voice?.peerJoined(msg.id);
   else if (msg.type === 'voice:peer_left') voice?.close(msg.id);
-  else if (msg.type === 'voice:speaking') { if (voice) { if (msg.speaking) voice.speaking.add(msg.id); else voice.speaking.delete(msg.id); paintRoster(); } }
+  else if (msg.type === 'voice:speaking') { if (voice) { if (msg.speaking) voice.speaking.add(msg.id); else voice.speaking.delete(msg.id); paintTeams(); } }
 }
 
 // ---------- Voice ----------
-const voice = party ? null : new Voice({ request: (type, p) => request(type, p), send: (type, p) => send(type, p), base: BASE, me: () => me?.id, onChange: () => { paintVoice(); paintRoster(); }, onError: key => toast(t(key), 'bad') });
+const voice = party ? null : new Voice({ request: (type, p) => request(type, p), send: (type, p) => send(type, p), base: BASE, me: () => me?.id, onChange: () => { paintVoice(); paintTeams(); }, onError: key => toast(t(key), 'bad') });
 function paintVoice() {
   const b = $('voiceButton'), show = Boolean(voice && view && view.room.mode === 'room');
   b.hidden = !show; if (!show) return;
@@ -132,15 +131,18 @@ async function loadAccount() {
 addEventListener('load', () => setTimeout(loadAccount, 0));
 
 // ---------- Receiving state ----------
-let last = null; // the previous state, to see what changed
 function receive(next) {
   const prev = view;
   view = next; me = next.players.find(p => p.id === next.you) || null;
   if (prev && prev.room.round === next.room.round && prev.game && next.game) changes(prev, next);
-  else if (next.game && (!prev || prev.room.round !== next.room.round)) { picking = null; pending = null; resultPeek = false; if (next.room.phase === 'playing' && prev) sound.whisper(); }
-  if (next.game?.remaining !== null && next.game?.remaining !== undefined) clockAt = { end: performance.now() + next.game.remaining, total: next.game.timer * 1000, key: `${next.game.turnNo}:${next.game.phase}` };
+  else if (next.game && (!prev || prev.room.round !== next.room.round)) {
+    markWant.clear(); pending = null; resultPeek = false;
+    if (next.room.phase === 'playing') { boardKey = ''; setTimeout(() => startFx(next), 350); }
+  }
+  // Marks the server now agrees with are no longer pending.
+  for (const [tile, on] of markWant) if (serverMarked(tile) === on) markWant.delete(tile);
+  if (next.game?.remaining !== null && next.game?.remaining !== undefined) clockAt = { end: performance.now() + next.game.remaining, total: next.game.span || next.game.remaining };
   else clockAt = null;
-  last = prev;
   paint();
 }
 function changes(a, b) {
@@ -150,31 +152,35 @@ function changes(a, b) {
       const r = gb.revealed[i];
       revealFx(i, r.kind, r.team);
       if (pending === i) pending = null;
-      if (picking === i) picking = null;
+      markWant.delete(i);
     }
   }
-  if (gb.whisper && (!ga.whisper || ga.turnNo !== gb.turnNo || ga.whisper.word !== gb.whisper.word)) { sound.whisper(); picking = null; }
-  if (ga.turnNo !== gb.turnNo) { picking = null; if (myMove(b)) setTimeout(() => sound.yourTurn(), 500); }
+  if (gb.clue && (!ga.clue || ga.turnNo !== gb.turnNo || ga.clue.word !== gb.clue.word)) sound.clue();
+  if (ga.turnNo !== gb.turnNo) { markWant.clear(); if (myMove(b)) setTimeout(() => sound.yourTurn(), 500); }
   else if (ga.phase !== gb.phase && myMove(b)) sound.yourTurn();
   if (ga.phase !== 'over' && gb.phase === 'over') setTimeout(() => finishFx(b), 900);
 }
 const myMove = s => {
   const p = s.players.find(q => q.id === s.you), g = s.game;
-  return p && g && g.phase !== 'over' && g.turn === p.team && ((g.phase === 'whisper' && p.role === 'whisperer') || (g.phase === 'guess' && p.role === 'listener'));
+  return p && g && g.phase !== 'over' && g.turn === p.team && ((g.phase === 'clue' && p.role === 'giver') || (g.phase === 'guess' && p.role === 'guesser'));
 };
 
 // ---------- Painting ----------
+// Our card art: a round speech bubble for Orange, a square one for Blue, three dots for a
+// neutral card, a bomb for the bomb.
 const SVG = {
-  sun: '<svg viewBox="0 0 40 40"><g fill="currentColor"><circle cx="20" cy="20" r="8.5"/><g stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M20 3v5M20 32v5M3 20h5M32 20h5M8 8l3.5 3.5M28.5 28.5L32 32M8 32l3.5-3.5M28.5 11.5L32 8"/></g></g></svg>',
-  moon: '<svg viewBox="0 0 40 40"><path fill="currentColor" d="M26 5a15 15 0 1 0 9 26.5A12.5 12.5 0 0 1 26 5z"/></svg>',
-  cloud: '<svg viewBox="0 0 40 40"><path fill="currentColor" d="M12 31a7 7 0 0 1-.8-14 9.5 9.5 0 0 1 18.3-1.7A7.5 7.5 0 0 1 29 31z"/></svg>',
-  eclipse: '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="13" fill="none" stroke="#ffcf6b" stroke-width="3"/><circle cx="20" cy="20" r="10.5" fill="#000"/></svg>',
-  whisper: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10h3M9 6q3 4 0 8M13 3q5 7 0 14"/></svg>',
-  bot: '<svg viewBox="0 0 20 20"><rect x="4" y="6" width="12" height="10" rx="3" fill="#1b1630"/><circle cx="8" cy="11" r="1.6" fill="#fff"/><circle cx="12" cy="11" r="1.6" fill="#fff"/><path d="M10 3v3" stroke="#1b1630" stroke-width="2"/></svg>',
+  orange: '<svg viewBox="0 0 40 40"><path fill="currentColor" d="M20 5c8.6 0 15.5 5.8 15.5 13S28.6 31 20 31c-1.7 0-3.3-.2-4.8-.6L7.5 35l2-6.6C6.4 26 4.5 22.7 4.5 18 4.5 10.8 11.4 5 20 5z"/></svg>',
+  blue: '<svg viewBox="0 0 40 40"><path fill="currentColor" d="M8 6h24a3.5 3.5 0 0 1 3.5 3.5v15A3.5 3.5 0 0 1 32 28H19l-8.5 6.5V28H8a3.5 3.5 0 0 1-3.5-3.5v-15A3.5 3.5 0 0 1 8 6z"/></svg>',
+  neutral: '<svg viewBox="0 0 40 40"><g fill="currentColor"><circle cx="10.5" cy="20" r="3.6"/><circle cx="20" cy="20" r="3.6"/><circle cx="29.5" cy="20" r="3.6"/></g></svg>',
+  bomb: '<svg viewBox="0 0 40 40"><circle cx="17" cy="23.5" r="11.5" fill="currentColor"/><rect x="21.5" y="9.5" width="7" height="6" rx="1.5" transform="rotate(45 25 12.5)" fill="currentColor"/><path d="M27.5 9.5q2-4.5 6-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><g stroke="#ffb02e" stroke-width="2.2" stroke-linecap="round"><path d="M35 3.5v2.5M37.5 6.5H35M36.6 3.9l-1.4 1.4"/></g><circle cx="12.5" cy="19" r="3" fill="#fff" opacity=".35"/></svg>',
+  check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  giver: '<svg viewBox="0 0 20 20"><path fill="currentColor" d="M4 3h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H9l-4 3.5V14H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/></svg>',
+  bot: '<svg viewBox="0 0 20 20"><rect x="4" y="6" width="12" height="10" rx="3" fill="#2a2433"/><circle cx="8" cy="11" r="1.6" fill="#fff"/><circle cx="12" cy="11" r="1.6" fill="#fff"/><path d="M10 3v3" stroke="#2a2433" stroke-width="2"/></svg>',
 };
 const teamName = team => t(team);
+const countText = n => (n === UNLIMITED ? '∞' : String(n));
 const playerById = id => view?.players.find(p => p.id === id);
-const avatar = p => `<i class="avatar${p.bot ? ' bot' : ''}" style="--c:${esc(p.color)}">${p.bot ? SVG.bot : esc([...(p.name || '?')][0].toLocaleUpperCase(lang))}</i>`;
+const avatar = p => `<i class="avatar${p.bot ? ' bot' : ''}" style="--c:${esc(p.color)}" title="${esc(p.name)}">${p.bot ? SVG.bot : esc([...(p.name || '?')][0].toLocaleUpperCase(lang))}</i>`;
 
 function screen() {
   if (!view) return 'home';
@@ -185,14 +191,16 @@ function paint() {
   const s = party && !view ? 'game' : screen();
   const app = $('app');
   app.dataset.screen = s;
-  app.dataset.turn = view?.game ? (view.game.phase === 'over' ? (view.game.winner || 'sun') : view.game.turn) : '';
+  app.dataset.turn = view?.game ? (view.game.phase === 'over' ? (view.game.winner || '') : view.game.turn) : '';
+  app.dataset.role = me?.role || '';
   $('home').hidden = s !== 'home'; $('lobby').hidden = s !== 'lobby'; $('game').hidden = s !== 'game';
   paintTexts();
   paintNet();
   paintScore();
   paintVoice();
+  $('logButton').hidden = !(s === 'game' && view?.game);
   if (s === 'lobby') paintLobby();
-  if (s === 'game' && view?.game) { paintTurn(); paintBoard(); paintActions(); paintRoster(); }
+  if (s === 'game' && view?.game) { paintTurn(); paintBoard(); paintActions(); paintTeams(); paintLog(); }
   paintResult();
   paintMenu();
   $('reactions').hidden = !(view && view.room.mode !== 'solo' && s === 'game');
@@ -201,15 +209,16 @@ function paintTexts() {
   document.documentElement.lang = lang;
   $('tagline').textContent = t('tagline'); $('playNow').textContent = t('playNow'); $('playFriends').textContent = t('playFriends');
   $('soloNote').textContent = t('soloNote'); $('friendsNote').textContent = t('friendsNote'); $('howTo').textContent = t('howTo');
-  $('roleGuess').textContent = t('iGuess'); $('roleWhisper').textContent = t('iWhisper');
+  $('roleGuess').textContent = t('iGuess'); $('roleGive').textContent = t('iGive');
   for (const b of $('roleSwitch').children) b.setAttribute('aria-checked', String(b.dataset.role === soloRole));
   $('helpTitle').textContent = t('help'); $('helpBody').innerHTML = t('helpHtml'); $('keysHelp').textContent = t('keysHelp'); $('gotIt').textContent = t('gotIt');
   $('menuTitle').textContent = t('menu'); $('nameLabel').textContent = t('name'); $('colourLabel').textContent = t('colour'); $('langLabel').textContent = t('language');
   $('newGame').textContent = t('newGame'); $('menuHelp').textContent = t('howTo'); $('leaveRoom').textContent = t('leave');
-  $('endTurn').textContent = t('endTurn'); $('whisperSend').textContent = t('whisperSend'); $('whisperInput').placeholder = t('whisperPlaceholder');
+  $('endTurn').textContent = t('endGuessing'); $('clueSend').textContent = t('giveClue'); $('clueInput').placeholder = t('cluePlaceholder');
   $('inviteTitle').textContent = t('invite'); $('copyInvite').textContent = navigator.share && matchMedia('(pointer: coarse)').matches ? t('share') : t('copy');
+  $('logTitle').textContent = t('log'); $('logSheetTitle').textContent = t('log');
   const label = (id, key) => { $(id).title = t(key); $(id).setAttribute('aria-label', t(key)); };
-  label('helpButton', 'help'); label('menuButton', 'menu'); label('closeMenu', 'close'); label('closeHelp', 'close');
+  label('helpButton', 'help'); label('menuButton', 'menu'); label('closeMenu', 'close'); label('closeHelp', 'close'); label('logButton', 'log'); label('closeLog', 'close');
   paintSound();
 }
 function paintSound() {
@@ -230,21 +239,22 @@ function paintNet() {
 $('netRetry').textContent = t('tryAgain');
 $('netRetry').onclick = () => { $('netRetry').hidden = true; clearTimeout(slowTimer); slowTimer = null; connect(); };
 
+// The score: each team's cards still to find, as a big number (the starting team has 9).
 function paintScore() {
   const g = view?.game, el = $('score');
   el.hidden = !g || screen() !== 'game';
   if (el.hidden) return;
-  const pill = team => {
-    const total = g.total[team], found = g.found[team];
-    const dots = total <= 9 ? `<span class="dots">${Array.from({ length: total }, (_, i) => `<i class="${i < found ? 'on' : ''}"></i>`).join('')}</span>` : `${found}/${total}`;
-    return `${SVG[team]}${dots}`;
-  };
-  $('scoreSun').innerHTML = pill('sun'); $('scoreMoon').innerHTML = pill('moon');
-  $('scoreSun').classList.toggle('active', g.phase !== 'over' && g.turn === 'sun'); $('scoreMoon').classList.toggle('active', g.phase !== 'over' && g.turn === 'moon');
-  $('scoreSun').setAttribute('aria-label', `${t('sun')} ${g.found.sun}/${g.total.sun}`); $('scoreMoon').setAttribute('aria-label', `${t('moon')} ${g.found.moon}/${g.total.moon}`);
+  for (const team of TEAMS) {
+    const b = team === 'orange' ? $('scoreOrange') : $('scoreBlue');
+    const html = `${SVG[team]}<b>${g.left[team]}</b>`;
+    if (b.dataset.html !== html) { b.dataset.html = html; b.innerHTML = html; }
+    b.classList.toggle('active', g.phase !== 'over' && g.turn === team);
+    b.setAttribute('aria-label', `${t(`${team}Team`)}: ${t('leftToFind', { n: g.left[team] })}`);
+    b.title = b.getAttribute('aria-label');
+  }
 }
 
-// The clock: a ring that empties over the whisper or the guessing turn.
+// The clock: a ring that empties over the clue or the guessing turn.
 let clockAt = null, lastSecond = -1;
 function tickClock() {
   const el = $('clock');
@@ -252,7 +262,7 @@ function tickClock() {
   el.hidden = false;
   const left = Math.max(0, clockAt.end - performance.now()), secs = Math.ceil(left / 1000);
   $('clockRing').style.strokeDashoffset = String(94.25 * (1 - left / Math.max(1, clockAt.total)));
-  $('clockText').textContent = secs;
+  $('clockText').textContent = secs >= 100 ? `${Math.ceil(secs / 60)}′` : secs;
   el.classList.toggle('low', secs <= 10);
   if (secs !== lastSecond) { lastSecond = secs; if (secs <= 5 && secs > 0 && me && view.game.turn === me.team) sound.tick(secs <= 3); }
 }
@@ -261,76 +271,80 @@ setInterval(tickClock, 200);
 function paintTurn() {
   const g = view.game, el = $('turn'), text = $('turnText');
   let line = '', you = false, dots = false;
-  const whisperer = view.players.find(p => p.team === g.turn && p.role === 'whisperer');
+  const giver = view.players.find(p => p.team === g.turn && p.role === 'giver');
   if (g.phase === 'over') line = g.winner ? t('teamWins', { team: teamName(g.winner) }) : t('draw');
-  else if (g.phase === 'whisper') {
-    if (me && me.team === g.turn && me.role === 'whisperer') { line = t('yourWhisper'); you = true; }
-    else if (me && me.team === g.turn) { line = t('waitWhisper', { name: whisperer?.name || '' }); dots = true; line = line.replace(/…$/, ''); }
-    else { line = t('waitOtherWhisper', { team: teamName(g.turn) }).replace(/…$/, ''); dots = true; }
+  else if (g.phase === 'clue') {
+    if (me && me.team === g.turn && me.role === 'giver') { line = t('yourClue'); you = true; }
+    else if (me && me.team === g.turn) { line = t('waitClue', { name: giver?.name || '' }); dots = true; }
+    else { line = t('waitOtherClue', { team: teamName(g.turn) }); dots = true; }
   } else {
-    const w = g.whisper || { word: '', count: 0 };
-    if (me && me.team === g.turn && me.role === 'listener') {
-      you = true;
-      line = picking !== null && picking !== undefined ? t('tapAgain', { word: g.words[picking] }) : g.picks >= w.count ? t('yourGuessMore') : t('yourGuess', { word: w.word, count: w.count });
-    } else if (me && me.team === g.turn) line = t('waitTeamGuess', { word: w.word, count: w.count });
-    else line = t('waitOtherGuess', { team: teamName(g.turn), word: w.word, count: w.count });
+    if (me && me.team === g.turn && me.role === 'guesser') { you = true; line = g.picks === 0 ? t('yourGuess') : t('yourGuessMore'); }
+    else if (me && me.team === g.turn) line = t('waitTeamGuess');
+    else line = t('waitOtherGuess', { team: teamName(g.turn) });
   }
   el.classList.toggle('you', you);
-  text.innerHTML = `${esc(line)}${dots ? '<span class="dots"></span>' : ''}`;
-  // The whisper card
-  const card = $('whisperCard');
-  card.hidden = !(g.phase === 'guess' && g.whisper);
+  const html = `${esc(line)}${dots ? '<span class="dots"></span>' : ''}`;
+  if (text.dataset.html !== html) { text.dataset.html = html; text.innerHTML = html; }
+  // The clue card
+  const card = $('clueCard');
+  card.hidden = !(g.phase === 'guess' && g.clue);
   if (!card.hidden) {
-    const key = `${g.turnNo}:${g.whisper.word}`;
+    const key = `${g.turnNo}:${g.clue.word}`;
     if (card.dataset.key !== key) { card.dataset.key = key; card.style.animation = 'none'; void card.offsetWidth; card.style.animation = ''; }
-    $('whisperTeam').innerHTML = SVG[g.turn]; $('whisperTeam').style.color = g.turn === 'sun' ? 'var(--sun)' : 'var(--moon)';
-    $('whisperWord').textContent = g.whisper.word; $('whisperCount').textContent = g.whisper.count;
-    const total = g.whisper.count + 1;
-    $('guessLeft').innerHTML = Array.from({ length: total }, (_, i) => `<i class="${i < g.picks ? 'used' : ''}"></i>`).join('');
-    $('guessLeft').title = t('guessesLeft', { n: g.guessesLeft });
+    const by = playerById(g.clue.by);
+    $('clueTeam').innerHTML = by ? avatar(by) : SVG[g.turn];
+    $('clueWord').textContent = g.clue.word; $('clueCount').textContent = countText(g.clue.count);
+    const left = g.guessesLeft;
+    $('guessLeft').innerHTML = left === null ? `<span class="nolimit">${esc(t('noLimit'))}</span>` : Array.from({ length: left + g.picks }, (_, i) => `<i class="${i < g.picks ? 'used' : ''}"></i>`).join('');
+    $('guessLeft').title = left === null ? t('noLimit') : (left === 1 ? t('guessLeftOne') : t('guessesLeft', { n: left }));
   }
 }
 
 // ---------- The board ----------
-let picking = null, pending = null, focusTile = 0, boardKey = '';
+// Marks: a guesser taps a card to mark it (everyone on the team sees whose marks are where),
+// then the ✓ on a marked card reveals it. markWant holds taps the server has not echoed yet.
+const markWant = new Map();
+let pending = null, focusTile = 0, boardKey = '';
+const serverMarked = i => Boolean(me && view?.marks?.[i]?.includes(me.id));
+const isMarked = i => (markWant.has(i) ? markWant.get(i) : serverMarked(i));
 function paintBoard() {
   const g = view.game, board = $('board');
   const key = `${view.room.round}:${g.words.join(',')}`;
-  board.classList.toggle('classic', g.cols === 5);
   board.classList.toggle('over', g.phase === 'over');
+  board.classList.toggle('keyed', Boolean(g.key));
   if (key !== boardKey) {
     boardKey = key;
-    board.innerHTML = g.words.map((w, i) => `<div class="tile" role="gridcell" data-i="${i}" tabindex="${i === 0 ? 0 : -1}" style="--len:${Math.max(5, [...w].length)}"><span class="glyph"></span><span class="word">${esc(w)}</span><span class="marks"></span></div>`).join('');
+    board.innerHTML = g.words.map((w, i) => `<div class="tile" role="gridcell" data-i="${i}" tabindex="${i === 0 ? 0 : -1}" style="--len:${Math.max(5, [...w].length)}"><span class="glyph"></span><span class="word">${esc(w)}</span><span class="marks"></span><button class="ok" tabindex="-1" aria-label="${esc(t('confirm'))}" hidden>${SVG.check}</button></div>`).join('');
   }
   const canPick = myMove(view) && g.phase === 'guess';
-  const pointers = view.pointers || {};
+  const marks = view.marks || {};
   [...board.children].forEach((tile, i) => {
     const r = g.revealed[i], k = g.key?.[i];
     tile.classList.toggle('shown', Boolean(r));
-    for (const kind of ['sun', 'moon', 'cloud', 'eclipse']) {
+    for (const kind of ['orange', 'blue', 'neutral', 'bomb']) {
       tile.classList.toggle(kind, r?.kind === kind);
       tile.classList.toggle(`key-${kind}`, !r && k === kind);
     }
-    const glyphKind = r?.kind || null;
+    const glyphKind = r?.kind || (k && g.phase === 'over' ? k : null) || (k ? k : null);
     const glyph = tile.querySelector('.glyph');
     if (glyph.dataset.kind !== (glyphKind || '')) { glyph.dataset.kind = glyphKind || ''; glyph.innerHTML = glyphKind ? SVG[glyphKind] : ''; }
-    let corner = tile.querySelector('.corner');
-    if (!r && k) { if (!corner) { corner = document.createElement('span'); corner.className = 'corner'; tile.append(corner); } if (corner.dataset.k !== k) { corner.dataset.k = k; corner.innerHTML = SVG[k]; corner.style.color = k === 'sun' ? 'var(--sun)' : k === 'moon' ? 'var(--moon)' : k === 'cloud' ? '#8b94a7' : '#000'; } }
-    else corner?.remove();
     const can = canPick && !r;
+    const mine = can && isMarked(i);
     tile.classList.toggle('can', can);
-    tile.classList.toggle('mine', can && picking === i);
-    tile.dataset.again = can && picking === i ? (lang === 'tr' ? 'bir daha dokun' : 'tap again') : '';
-    const marks = (pointers[i] || []).filter(id => !(id === me?.id && picking !== i));
-    tile.classList.toggle('pointed', !r && marks.length > 0 && picking !== i);
+    tile.classList.toggle('mine', mine);
     tile.classList.toggle('pending', pending === i);
-    const html = marks.map(id => playerById(id)).filter(Boolean).map(avatar).join('');
+    const ok = tile.querySelector('.ok'); ok.hidden = !mine || pending !== null;
+    // Everyone's marks, with my own following my taps at once.
+    let ids = r ? [] : (marks[i] || []).filter(id => id !== me?.id);
+    if (!r && me && (canPick ? isMarked(i) : serverMarked(i))) ids = [me.id, ...ids];
+    tile.classList.toggle('marked', ids.length > 0);
+    const html = ids.map(id => playerById(id)).filter(Boolean).map(avatar).join('');
     const m = tile.querySelector('.marks'); if (m.dataset.html !== html) { m.dataset.html = html; m.innerHTML = html; }
-    tile.setAttribute('aria-label', `${g.words[i]}${r ? `, ${t(r.kind)}` : k ? `, ${t(k)}` : ''}`);
+    tile.setAttribute('aria-label', `${g.words[i]}${r ? `, ${t(r.kind)}` : k ? `, ${t(k)}` : ''}${ids.length ? ` · ${ids.map(id => playerById(id)?.name).join(', ')}` : ''}`);
   });
   fitWords();
 }
-// A long word in wide letters can still be wider than its tile: shrink just that word.
+// A long word in wide letters can still be wider than its card: shrink just that word.
 function fitWords() {
   for (const tile of $('board').children) {
     const word = tile.querySelector('.word'), room = tile.clientWidth - 8;
@@ -341,82 +355,144 @@ function fitWords() {
   }
 }
 addEventListener('resize', () => { clearTimeout(fitWords.t); fitWords.t = setTimeout(() => { if (view?.game) fitWords(); }, 100); });
-// Measured before the tile font arrived: measure again once it has.
+// Measured before the card font arrived: measure again once it has.
 document.fonts?.addEventListener?.('loadingdone', () => { for (const w of document.querySelectorAll('#board .word')) w.dataset.fit = ''; if (view?.game) fitWords(); });
 $('board').addEventListener('click', e => {
   const tile = e.target.closest('.tile'); if (!tile) return;
-  tapTile(Number(tile.dataset.i));
+  const i = Number(tile.dataset.i);
+  if (e.target.closest('.ok')) reveal(i); else toggleMark(i);
 });
-function tapTile(i) {
+function toggleMark(i) {
   sound.unlock();
   const g = view?.game; if (!g) return;
   focusTile = i;
-  if (!(myMove(view) && g.phase === 'guess') || g.revealed[i]) { return; }
-  if (picking === i) {
-    pending = i; picking = null; paintBoard();
-    request('pick', { tile: i, turn: g.turnNo }).catch(error => { pending = null; paint(); if (error.code !== 'STALE') toast(t(error.code), 'bad'); });
-    sound.tap();
-  } else {
-    picking = i; sound.point(); paintBoard(); paintTurn();
-    send('point', { tile: i });
-  }
+  if (!(myMove(view) && g.phase === 'guess') || g.revealed[i] || pending !== null) return;
+  const on = !isMarked(i);
+  markWant.set(i, on);
+  sound.point(); paintBoard();
+  request('mark', { tile: i, on }).catch(() => { markWant.delete(i); if (view?.game) paintBoard(); });
+}
+function reveal(i) {
+  sound.unlock();
+  const g = view?.game; if (!g || !(myMove(view) && g.phase === 'guess') || g.revealed[i] || pending !== null) return;
+  pending = i; paintBoard(); sound.tap();
+  request('pick', { tile: i, turn: g.turnNo }).catch(error => { pending = null; if (view?.game) paint(); if (error.code !== 'STALE') toast(t(error.code), 'bad'); });
+}
+function flash(text, kind) {
+  const el = $('flash');
+  el.className = `flash ${kind}`; el.hidden = false;
+  el.innerHTML = `<b>${esc(text)}</b>`;
+  clearTimeout(flash.timer); flash.timer = setTimeout(() => { el.hidden = true; }, 1300);
 }
 function revealFx(i, kind, team) {
   const tile = $('board').children[i]; if (!tile) return;
   tile.classList.remove('flip'); void tile.offsetWidth; tile.classList.add('flip');
-  const mine = me && team === me.team;
-  sound.reveal(kind, kind === team);
-  const flash = $('flash');
-  flash.className = `flash ${kind}`; flash.hidden = false;
-  flash.innerHTML = `<b>${esc(kind === 'sun' ? t('revealSun') : kind === 'moon' ? t('revealMoon') : kind === 'cloud' ? t('revealCloud') : t('revealEclipse'))}</b>`;
-  clearTimeout(revealFx.timer); revealFx.timer = setTimeout(() => { flash.hidden = true; }, 1300);
-  if (kind === 'eclipse') { $('app').classList.remove('eclipsed'); void $('app').offsetWidth; $('app').classList.add('eclipsed'); setTimeout(() => $('app').classList.remove('eclipsed'), 1700); }
-  if (navigator.vibrate && mine) try { navigator.vibrate(kind === 'eclipse' ? [80, 60, 120] : kind === team ? 25 : [20, 40, 20]); } catch {}
+  const mine = me && team === me.team, own = kind === team;
+  sound.reveal(TEAMS.includes(kind) ? 'team' : kind, own);
+  flash(own ? t('revealOwn') : TEAMS.includes(kind) ? t('revealOther', { team: teamName(kind) }) : kind === 'neutral' ? t('revealNeutral') : t('revealBomb'), kind);
+  if (kind === 'bomb') { $('app').classList.remove('boom'); void $('app').offsetWidth; $('app').classList.add('boom'); setTimeout(() => $('app').classList.remove('boom'), 1700); }
+  if (navigator.vibrate && mine) try { navigator.vibrate(kind === 'bomb' ? [80, 60, 120] : own ? 25 : [20, 40, 20]); } catch {}
+}
+function startFx(s) {
+  const g = s.game; if (!g || g.phase === 'over' || view !== s && view?.room.round !== s.room.round) return;
+  flash(t('starts', { team: teamName(g.first) }), g.first);
+  if (myMove(view)) sound.yourTurn();
 }
 
 // ---------- Under the board ----------
-let count = 1;
+let count = null;
 function paintActions() {
   const g = view.game;
-  const whispering = myMove(view) && g.phase === 'whisper';
-  const form = $('whisperForm');
-  if (form.hidden && whispering) { count = 1; setTimeout(() => { if (matchMedia('(pointer: fine)').matches) $('whisperInput').focus(); }, 50); }
-  form.hidden = !whispering;
-  if (whispering) {
+  const giving = myMove(view) && g.phase === 'clue';
+  const form = $('clueForm');
+  if (form.hidden && giving) { count = null; setTimeout(() => { if (matchMedia('(pointer: fine)').matches) $('clueInput').focus(); }, 50); }
+  form.hidden = !giving;
+  if (giving) {
     const counts = $('counts');
-    const html = `<span>${esc(t('count'))}</span>${Array.from({ length: MAX_COUNT }, (_, i) => `<button type="button" role="radio" data-n="${i + 1}" class="${count === i + 1 ? 'on' : ''}" aria-checked="${count === i + 1}">${i + 1}</button>`).join('')}`;
+    const html = `<span>${esc(t('pickNumber'))}</span>${COUNTS.map(n => `<button type="button" role="radio" data-n="${n}" class="${count === n ? 'on' : ''}${n === UNLIMITED ? ' inf' : ''}" aria-checked="${count === n}" aria-label="${n === UNLIMITED ? esc(t('unlimited')) : n}">${countText(n)}</button>`).join('')}`;
     if (counts.dataset.html !== html) { counts.dataset.html = html; counts.innerHTML = html; }
+    $('clueSend').disabled = count === null || clueBusy;
   }
   const guessing = myMove(view) && g.phase === 'guess';
   $('guessBar').hidden = !guessing;
-  if (guessing) { $('endTurn').disabled = g.picks === 0; $('guessHint').textContent = g.picks === 0 ? t('pointHint') : t('guessesLeft', { n: g.guessesLeft }); }
+  if (guessing) {
+    $('endTurn').disabled = g.picks === 0 || pending !== null;
+    $('guessHint').textContent = g.picks === 0 ? t('markHint') : g.guessesLeft === null ? t('noLimit') : (g.guessesLeft === 1 ? t('guessLeftOne') : t('guessesLeft', { n: g.guessesLeft }));
+  }
 }
-$('counts').addEventListener('click', e => { const b = e.target.closest('button[data-n]'); if (!b) return; count = Number(b.dataset.n); sound.tap(); paintActions(); });
-let whisperBusy = false;
-$('whisperForm').addEventListener('submit', e => {
-  e.preventDefault(); sound.unlock();
-  const word = $('whisperInput').value.trim();
-  if (!word || /\s/.test(word)) { toast(t('ONE_WORD'), 'bad'); return; }
-  if (whisperBusy) return; whisperBusy = true; $('whisperSend').disabled = true;
-  request('whisper', { word, count }).then(() => { $('whisperInput').value = ''; $('whisperInput').blur(); })
-    .catch(error => toast(t(error.code), 'bad')).finally(() => { whisperBusy = false; $('whisperSend').disabled = false; });
+const setCount = n => { count = n; sound.tap(); paintActions(); };
+$('counts').addEventListener('click', e => { const b = e.target.closest('button[data-n]'); if (!b) return; setCount(b.dataset.n === UNLIMITED ? UNLIMITED : Number(b.dataset.n)); });
+// Typing a digit in the clue box picks the number instead.
+$('clueInput').addEventListener('keydown', e => { if (/^[0-9]$/.test(e.key)) { e.preventDefault(); setCount(Number(e.key)); } });
+$('clueInput').addEventListener('input', () => {
+  // A clue pasted or typed with its number ("ocean 2") is split into the two.
+  const m = /^\s*(\S+)\s+([0-9])\s*$/.exec($('clueInput').value);
+  if (m) { $('clueInput').value = m[1]; setCount(Number(m[2])); }
 });
-$('endTurn').onclick = () => { sound.tap(); const g = view?.game; if (!g) return; request('pass', { turn: g.turnNo }).catch(error => { if (error.code !== 'STALE') toast(t(error.code), 'bad'); }); picking = null; };
+let clueBusy = false;
+$('clueForm').addEventListener('submit', e => {
+  e.preventDefault(); sound.unlock();
+  const word = $('clueInput').value.trim();
+  if (!word || /\s/.test(word)) { toast(t('ONE_WORD'), 'bad'); return; }
+  if (count === null) { toast(t('COUNT'), 'bad'); return; }
+  if (clueBusy) return; clueBusy = true; paintActions();
+  request('clue', { word, count }).then(() => { $('clueInput').value = ''; $('clueInput').blur(); })
+    .catch(error => toast(t(error.code), 'bad')).finally(() => { clueBusy = false; if (view?.game) paintActions(); });
+});
+$('endTurn').onclick = () => { sound.tap(); const g = view?.game; if (!g) return; request('pass', { turn: g.turnNo }).catch(error => { if (error.code !== 'STALE') toast(t(error.code), 'bad'); }); };
 
-function paintRoster() {
-  if (!view?.game) return;
-  const g = view.game, el = $('roster');
-  const actor = g.phase === 'over' ? null : g.phase === 'whisper' ? 'whisperer' : 'listener';
-  const html = TEAMS.flatMap(team => view.players.filter(p => p.team === team).sort((a, b) => (a.role === 'whisperer' ? -1 : 1) - (b.role === 'whisperer' ? -1 : 1)).map(p => {
-    const speaking = voice?.speaking.has(p.id);
-    const acting = actor && g.turn === p.team && p.role === actor;
-    return `<span class="chip ${team}${p.connected ? '' : ' off'}${speaking ? ' speaking' : ''}${acting ? ' acting' : ''}" title="${esc(p.role === 'whisperer' ? t('whisperer') : t('listener'))}">${avatar(p)}<span>${esc(p.name)}${p.id === me?.id ? ` (${esc(t('you'))})` : ''}</span>${p.role === 'whisperer' ? `<i class="role">${SVG.whisper}</i>` : ''}</span>`;
-  })).join('');
-  if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; }
+// The teams: chips under the board on a phone, a panel on each side on a wide screen.
+function playerLine(p, g, cls = 'chip') {
+  const actor = g && g.phase !== 'over' ? (g.phase === 'clue' ? 'giver' : 'guesser') : null;
+  const speaking = voice?.speaking.has(p.id);
+  const acting = actor && g.turn === p.team && p.role === actor;
+  return `<span class="${cls} ${p.team}${p.connected ? '' : ' off'}${speaking ? ' speaking' : ''}${acting ? ' acting' : ''}" title="${esc(p.role === 'giver' ? t('giver') : t('guesser'))}">${avatar(p)}<span>${esc(p.name)}${p.id === me?.id ? ` (${esc(t('you'))})` : ''}</span>${p.role === 'giver' ? `<i class="role">${SVG.giver}</i>` : ''}</span>`;
 }
+function paintTeams() {
+  if (!view?.game) return;
+  const g = view.game;
+  const order = (a, b) => (a.role === 'giver' ? -1 : 1) - (b.role === 'giver' ? -1 : 1);
+  const chips = TEAMS.flatMap(team => view.players.filter(p => p.team === team).sort(order).map(p => playerLine(p, g))).join('');
+  if ($('roster').dataset.html !== chips) { $('roster').dataset.html = chips; $('roster').innerHTML = chips; }
+  for (const team of TEAMS) {
+    const side = team === 'orange' ? $('sideOrange') : $('sideBlue');
+    const people = view.players.filter(p => p.team === team);
+    const giver = people.find(p => p.role === 'giver'), guessers = people.filter(p => p.role === 'guesser');
+    const html = `<header><span class="glyph">${SVG[team]}</span><h3>${esc(t(`${team}Team`))}</h3><b class="left">${g.left[team]}</b></header>
+      <div class="seat-label">${esc(t('giver'))}</div>${giver ? playerLine(giver, g, 'row') : ''}
+      <div class="seat-label">${esc(t('guessers'))}</div>${guessers.map(p => playerLine(p, g, 'row')).join('')}`;
+    side.classList.toggle('active', g.phase !== 'over' && g.turn === team);
+    if (side.dataset.html !== html) { side.dataset.html = html; side.innerHTML = html; }
+  }
+}
+
+// ---------- The log ----------
+const END = { time: 'endTime', pass: 'endPass', neutral: 'endNeutral', miss: 'endMiss', done: 'endDone', bomb: 'endBomb', won: 'endWon', gift: 'endGift' };
+function logHtml() {
+  const g = view?.game; if (!g) return '';
+  if (!g.log.length) return `<li class="empty">${esc(t('logEmpty'))}</li>`;
+  return g.log.map(e => {
+    const by = playerById(e.by);
+    const picks = e.picks.map(i => { const r = g.revealed[i]; return `<span class="pick ${r?.kind || ''}">${esc(g.words[i])}</span>`; }).join('');
+    const head = e.word ? `<b class="lw">${esc(e.word)}</b><span class="ln">${esc(countText(e.count))}</span>` : `<i class="lw none">${esc(t('noClue'))}</i>`;
+    return `<li class="${e.team}"><div class="lh">${by ? avatar(by) : `<span class="dot"></span>`}<span class="who">${esc(by?.name || teamName(e.team))}</span>${head}</div>${picks || e.end ? `<div class="lp">${picks}${e.end ? `<small>${esc(t(END[e.end] || 'endPass'))}</small>` : ''}</div>` : ''}</li>`;
+  }).join('');
+}
+function paintLog() {
+  const html = logHtml();
+  for (const id of ['logList', 'logSheetList']) {
+    const el = $(id);
+    if (el.dataset.html === html) continue;
+    el.dataset.html = html; el.innerHTML = html;
+    el.scrollTop = el.scrollHeight;
+  }
+}
+$('logButton').onclick = () => { sound.tap(); $('logSheet').hidden = false; paintLog(); const l = $('logSheetList'); l.scrollTop = l.scrollHeight; };
+$('closeLog').onclick = () => { $('logSheet').hidden = true; };
+$('logSheet').addEventListener('click', e => { if (e.target === $('logSheet')) $('logSheet').hidden = true; });
 
 // ---------- Result ----------
-let resultPeek = false, resultShownFor = null;
+let resultPeek = false;
 function finishFx(s) {
   const g = s.game, p = s.players.find(q => q.id === s.you);
   if (!g || g.phase !== 'over') return;
@@ -429,18 +505,20 @@ function paintResult() {
   el.hidden = !show; if (!show) return;
   el.classList.toggle('peek', resultPeek);
   const mine = me?.team, won = g.winner && g.winner === mine;
-  $('resultMark').innerHTML = g.winner ? SVG[g.winner] : SVG.cloud;
-  $('resultMark').style.color = g.winner === 'sun' ? 'var(--sun)' : g.winner === 'moon' ? 'var(--moon)' : 'var(--cloud)';
+  $('resultMark').innerHTML = g.winner ? SVG[g.winner] : SVG.neutral;
+  $('resultMark').className = `result-mark ${g.winner || 'neutral'}`;
   const title = !g.winner ? t('draw') : mine ? (won ? t('youWin') : t('youLose')) : t('teamWins', { team: teamName(g.winner) });
   $('resultTitle').textContent = title; $('resultTitle').className = g.winner || '';
-  const why = g.reason === 'found' ? t('whyFound', { team: teamName(g.winner) }) : g.reason === 'eclipse' ? (won ? t('whyEclipseThem') : t('whyEclipse')) : g.reason === 'turns' ? t('whyTurns') : g.reason === 'abandoned' ? t('whyAbandoned') : g.reason === 'forfeit' ? t('whyForfeit') : '';
+  const loser = g.winner ? other(g.winner) : null;
+  const why = g.reason === 'found' ? t('whyFound', { team: teamName(g.winner) }) : g.reason === 'gift' ? t('whyGift', { team: teamName(g.winner) }) : g.reason === 'bomb' ? t('whyBomb', { team: teamName(loser) })
+    : g.reason === 'abandoned' ? t('whyAbandoned') : g.reason === 'forfeit' ? t('whyForfeit') : '';
   $('resultWhy').textContent = why;
   const tally = view.room.tally;
-  $('tally').innerHTML = view.room.round > 1 || tally.sun + tally.moon > 1 ? `<span class="sun">${SVG.sun}${tally.sun}</span><span class="moon">${SVG.moon}${tally.moon}</span>` : '';
+  $('tally').innerHTML = tally.orange + tally.blue > 1 ? `<span class="orange">${SVG.orange}${tally.orange}</span><span class="blue">${SVG.blue}${tally.blue}</span>` : '';
   const actions = $('resultActions'), mode = view.room.mode, host = view.room.host === me?.id;
   let html = '';
   if (mode === 'solo') {
-    html = `<button class="primary big" data-act="again">${esc(t('playAgain'))}</button><button class="secondary" data-act="swap">${esc(me?.role === 'whisperer' ? t('nextGuess') : t('nextWhisper'))}</button>`;
+    html = `<button class="primary big" data-act="again">${esc(t('playAgain'))}</button><button class="secondary" data-act="swap">${esc(me?.role === 'giver' ? t('nextGuess') : t('nextGive'))}</button>`;
   } else if (mode === 'room') {
     const people = view.players.filter(p => !p.bot && p.connected), ready = view.room.rematch.length;
     if (host) html = `<button class="primary big" data-act="rematch-now">${esc(t('rematch'))}</button><button class="secondary" data-act="lobby">${esc(t('toLobby'))}</button>`;
@@ -455,13 +533,13 @@ $('resultActions').addEventListener('click', e => {
   const act = b.dataset.act;
   if (act === 'peek') { resultPeek = !resultPeek; paintResult(); return; }
   if (act === 'again') request('start', {}).catch(err => toast(t(err.code), 'bad'));
-  if (act === 'swap') { soloRole = me?.role === 'whisperer' ? 'listener' : 'whisperer'; store.set('role', soloRole); request('start', { role: soloRole }).catch(err => toast(t(err.code), 'bad')); }
+  if (act === 'swap') { soloRole = me?.role === 'giver' ? 'guesser' : 'giver'; store.set('role', soloRole); request('start', { role: soloRole }).catch(err => toast(t(err.code), 'bad')); }
   if (act === 'rematch-now') request('start', {}).catch(err => toast(t(err.code), 'bad'));
   if (act === 'rematch') request('rematch', {}).catch(err => toast(t(err.code), 'bad'));
   if (act === 'lobby') request('lobby', {}).catch(err => toast(t(err.code), 'bad'));
 });
 function confetti(team) {
-  const box = $('floaters'), colors = team === 'sun' ? ['#ffd36a', '#f6a63a', '#fff1c9'] : ['#b9c1ff', '#8291ff', '#e9ecff'];
+  const box = $('floaters'), colors = team === 'orange' ? ['#ff8a2a', '#ffb066', '#ffe2c2'] : ['#2f6fe4', '#79a6ff', '#d7e5ff'];
   for (let i = 0; i < 46; i++) {
     const c = document.createElement('i'); c.className = 'confetti';
     c.style.left = `${Math.random() * 100}%`; c.style.background = colors[i % colors.length];
@@ -475,34 +553,32 @@ function paintLobby() {
   const room = view.room, host = room.host === me?.id;
   $('inviteUrl').value = `${location.origin}${BASE}?room=${room.code}`;
   const team = side => {
-    const w = view.players.find(p => p.team === side && p.role === 'whisperer');
-    const ls = view.players.filter(p => p.team === side && p.role === 'listener');
+    const giver = view.players.find(p => p.team === side && p.role === 'giver');
+    const guessers = view.players.filter(p => p.team === side && p.role === 'guesser');
     const row = p => `<div class="seat">${avatar(p)}<span>${esc(p.name)}${p.id === me?.id ? ` (${esc(t('you'))})` : ''}</span>${p.id === room.host ? `<span class="tag">${esc(t('host'))}</span>` : !p.connected ? `<span class="tag">${esc(t('away'))}</span>` : ''}</div>`;
-    const canW = !w && !(me?.team === side && me?.role === 'whisperer');
-    const canL = !(me?.team === side && me?.role === 'listener');
-    return `<div class="team-card ${side}"><h3>${SVG[side]}${esc(t(`${side}Team`))}</h3>
-      <div class="seat-label">${esc(t('whisperer'))}</div>${w ? row(w) : `<div class="seat empty">${esc(t('emptyBot'))}</div>`}${canW ? `<button class="seat join" data-team="${side}" data-role="whisperer">${esc(t('sitWhisper'))}</button>` : ''}
-      <div class="seat-label">${esc(t('listeners'))}</div>${ls.map(row).join('') || `<div class="seat empty">${esc(t('emptyBot'))}</div>`}${canL ? `<button class="seat join" data-team="${side}" data-role="listener">${esc(t('sitListen'))}</button>` : ''}</div>`;
+    const canGive = !giver && !(me?.team === side && me?.role === 'giver');
+    const canGuess = !(me?.team === side && me?.role === 'guesser');
+    return `<div class="team-card ${side}"><h3><span class="glyph">${SVG[side]}</span>${esc(t(`${side}Team`))}</h3>
+      <div class="seat-label">${esc(t('giver'))}</div>${giver ? row(giver) : `<div class="seat empty">${esc(t('emptyBot'))}</div>`}${canGive ? `<button class="seat join" data-team="${side}" data-role="giver">${esc(t('joinGiver'))}</button>` : ''}
+      <div class="seat-label">${esc(t('guessers'))}</div>${guessers.map(row).join('') || `<div class="seat empty">${esc(t('emptyBot'))}</div>`}${canGuess ? `<button class="seat join" data-team="${side}" data-role="guesser">${esc(t('joinGuess'))}</button>` : ''}</div>`;
   };
-  const teams = team('sun') + team('moon');
+  const teams = team('orange') + team('blue');
   if ($('lobbyTeams').dataset.html !== teams) { $('lobbyTeams').dataset.html = teams; $('lobbyTeams').innerHTML = teams; }
-  const settings = settingsHtml(room.settings, !host, true);
+  const settings = `<h3>${esc(t('hostSettings'))}</h3>${settingsHtml(room.settings, !host, true)}${host ? `<button class="secondary small shuffle" data-act="shuffle">${esc(t('shuffle'))}</button>` : ''}`;
   if ($('roomSettings').dataset.html !== settings) { $('roomSettings').dataset.html = settings; $('roomSettings').innerHTML = settings; }
   $('startButton').hidden = !host; $('startButton').textContent = t('start');
   $('lobbyNote').textContent = host ? t('friendsNote') : t('waitHost');
 }
 function settingsHtml(s, locked, withLang) {
-  const seg = (key, values, label) => `<div class="setting"><span>${esc(t(key))}</span><div class="seg" data-key="${key}">${values.map(([v, text]) => `<button data-v="${v}" class="${String(s[{ board: 'size', timer: 'timer', words: 'lang', botLevel: 'skill' }[key]]) === String(v) ? 'on' : ''}" ${locked ? 'disabled' : ''}>${esc(text)}</button>`).join('')}</div></div>`;
-  return seg('board', [['quick', t('quick')], ['classic', t('classic')]]) +
-    seg('timer', TIMERS.map(n => [n, n ? t('secs', { n }) : t('off')])) +
-    (withLang ? seg('words', [['tr', t('turkish')], ['en', t('english')]]) : '') +
-    seg('botLevel', SKILLS.map(k => [k, t(k)]));
+  const seg = (key, field, values, note = '') => `<div class="setting"><span>${esc(t(key))}</span><div class="seg" data-key="${field}">${values.map(([v, text]) => `<button data-v="${v}" class="${String(s[field]) === String(v) ? 'on' : ''}" ${locked ? 'disabled' : ''}>${esc(text)}</button>`).join('')}</div>${note ? `<small class="note">${esc(note)}</small>` : ''}</div>`;
+  const timerNote = s.timer === 'quick' ? t('timerQuickNote') : s.timer === 'relaxed' ? t('timerRelaxedNote') : '';
+  return seg('timer', 'timer', Object.keys(TIMERS).map(k => [k, t(`timer${k[0].toUpperCase()}${k.slice(1)}`)]), timerNote) +
+    (withLang ? seg('words', 'lang', [['tr', t('turkish')], ['en', t('english')]]) : '') +
+    seg('botLevel', 'skill', SKILLS.map(k => [k, t(k)]));
 }
-function settingFrom(button) {
-  const key = button.closest('.seg').dataset.key, v = button.dataset.v;
-  return { board: { size: v }, timer: { timer: Number(v) }, words: { lang: v }, botLevel: { skill: v } }[key];
-}
+function settingFrom(button) { return { [button.closest('.seg').dataset.key]: button.dataset.v }; }
 $('roomSettings').addEventListener('click', e => {
+  if (e.target.closest('[data-act="shuffle"]')) { sound.tap(); request('shuffle', {}).catch(err => toast(t(err.code), 'bad')); return; }
   const b = e.target.closest('.seg button'); if (!b || b.disabled) return;
   sound.tap();
   request('settings', { settings: { ...view.room.settings, ...settingFrom(b) } }).catch(err => toast(t(err.code), 'bad'));
@@ -619,20 +695,13 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
     let i = focusTile; for (let s = 0; s < n; s++) { i = (i + move + n) % n; if (!g.revealed[i]) break; }
     focusTile = i; const tile = $('board').children[i]; [...$('board').children].forEach((c, j) => c.tabIndex = j === i ? 0 : -1); tile?.focus();
-  } else if (e.key === ' ' || e.key === 'Enter') { if (document.activeElement?.closest?.('.tile') || e.isTrusted === false) { e.preventDefault(); tapTile(focusTile); } }
-  else if (e.key === 'e' || e.key === 'E') { if (myMove(view) && g.phase === 'guess' && g.picks > 0) $('endTurn').click(); }
-  else if (e.key === 'Escape') { picking = null; paintBoard(); $('menu').hidden = true; }
+  } else if (e.key === ' ' || e.key === 'Enter') {
+    if (!(document.activeElement?.closest?.('.tile') || e.isTrusted === false)) return;
+    e.preventDefault();
+    if (e.key === 'Enter' && isMarked(focusTile)) reveal(focusTile); else toggleMark(focusTile);
+  } else if (e.key === 'e' || e.key === 'E') { if (myMove(view) && g.phase === 'guess' && g.picks > 0) $('endTurn').click(); }
+  else if (e.key === 'Escape') { $('menu').hidden = true; $('logSheet').hidden = true; }
 });
-
-// ---------- Stars ----------
-function stars() {
-  const c = $('stars'), dpr = Math.min(2, devicePixelRatio || 1), w = innerWidth, h = innerHeight;
-  c.width = w * dpr; c.height = h * dpr;
-  const ctx = c.getContext('2d'); ctx.scale(dpr, dpr);
-  let x = 7; const r = () => { x = (x * 16807) % 2147483647; return x / 2147483647; };
-  for (let i = 0; i < Math.round(w * h / 5000); i++) { ctx.globalAlpha = 0.2 + r() * 0.6; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(r() * w, r() * h, r() * 1.3 + 0.2, 0, Math.PI * 2); ctx.fill(); }
-}
-stars(); addEventListener('resize', () => { clearTimeout(stars.t); stars.t = setTimeout(stars, 200); });
 
 // ---------- Start ----------
 $('roleSwitch').addEventListener('click', e => { const b = e.target.closest('button[data-role]'); if (!b) return; soloRole = b.dataset.role; store.set('role', soloRole); sound.unlock(); sound.tap(); paintTexts(); });

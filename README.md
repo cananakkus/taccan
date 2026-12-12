@@ -1,19 +1,38 @@
 # Murmur
 
-A team word game of whispers, played in the browser at https://play.wleeaf.dev/murmur/.
+A team word game of one-word clues, played in the browser at https://play.wleeaf.dev/murmur/.
+The rules follow the classic party game of this genre; the name, look, card art and word lists
+are Murmur's own.
 
-Two sides, the **Sun** and the **Moon**, share a board of words (4×4 quick, or 5×5 classic).
-Each side has one **Whisperer** who secretly sees which words belong to which side. The
-Whisperer gives one word and a number (“OCEAN 2”); their **Listeners** pick words one at a
-time. A word of their own colour keeps the turn going (up to the number plus one), a
-**Cloud** or the other side's word ends it, and the one **Eclipse** word loses the round at
-once. The first side to find all its words wins.
+## Rules
 
-- **Solo:** one tap and you play with three bots, as a Listener (a bot whispers to you) or as
-  the Whisperer (bot Listeners read your whispers). Bots play in Turkish and English.
-- **Rooms:** share a link; 2–8 people, no account; bots take the empty seats; host settings for
-  board size, a whisper/guess timer, word language and bot level; one-tap rematch; voice chat.
-- **Play parties:** Murmur is a party game (private `/_party/*` contract, bot seats supported).
+- **Board:** 25 words in a 5×5 grid. The key gives the starting team 9 cards and the other team
+  8; there are 7 **neutral** cards and 1 **bomb**. The starting team is random, and the key
+  shows who starts.
+- **Teams:** **Orange** and **Blue**. Each has one **clue giver** and one or more **guessers**.
+  Clue givers see the key; guessers see only the words.
+- **Clue:** one word and a number: 0 to 9, or ∞ (unlimited). The clue may not be a word still
+  showing on the board, a form of one, or part of one; such a clue is refused and the clue giver
+  tries again (the turn does not end).
+- **Guessing:** the guessers must make at least one guess and may make up to the number plus
+  one (no limit after 0 or ∞). After the first guess they may end guessing at any time.
+  Guessers tap cards to mark them (everyone on the team sees whose mark is on which card) and
+  reveal a card with its ✓.
+- **Results:** your own card: keep guessing. A neutral card: the turn ends. The other team's
+  card: the turn ends and the card counts for them. The bomb: the guessing team loses at once.
+- **Win:** a team wins as soon as all its cards are revealed, even when the other team revealed
+  some of them. At the end the whole key is shown.
+
+## Modes
+
+- **Solo:** one tap and you play with three bots, as a guesser (a bot gives you clues) or as the
+  clue giver (bot guessers read your clues). Bots play in Turkish and English.
+- **Rooms:** share a link; 2–8 people, no account. In the lobby each player picks a team and a
+  role; bots take the empty seats. The host sets the timer (off, quick or relaxed), the word
+  language and the bot level, and can shuffle the teams. A clue log of every turn, one-tap
+  rematch with the same seats, voice chat.
+- **Play parties:** Murmur is a party game (private `/_party/*` contract, bot seats supported),
+  played with the quick timer.
 - Turkish and English throughout; phone first.
 
 ## Run
@@ -23,15 +42,15 @@ npm install
 npm run dev        # http://localhost:3000 (Vite middleware, no build needed)
 npm test           # engine, bots, rooms, party contract, server, network helpers
 npm run build && npm start   # production: serves dist/
-npm run clues -- tr 30 normal   # read 30 bot whispers on random boards
+npm run clues -- tr 30 normal   # read 30 bot clues on random boards
 ```
 
 Node 22.16 or newer (`node:sqlite`).
 
 ## Layout
 
-- `server/game.js`: one round as pure state (deal, whispers, picks, turns, the end).
-- `server/bots.js`: bot Whisperers and Listeners, reading `lexicon/<lang>.json`.
+- `server/game.js`: one round as pure state (deal, clue checks, picks, turns, the end).
+- `server/bots.js`: bot clue givers and guessers, reading `lexicon/<lang>.json`.
 - `server/rooms.js`: solo games, rooms, party matches, seats, clocks, what each player sees.
 - `server/server.js`: HTTP, the `/ws` socket, the party adapter, account sign-in, voice.
 - `src/`: the page (vanilla JS + Vite). `src/rules.js`, `src/words.js` and `src/i18n.js` are
@@ -45,7 +64,7 @@ Murmur keeps no history. Rooms live in memory. On a restart the live rooms are w
 `STATE_FILE` and read back (then deleted) by the next start, so a deploy does not end games.
 Party matches are kept in `PARTY_DATA_FILE` only while they matter: 15 minutes after their
 result, 4 hours at most. Empty rooms go after 10 minutes, finished ones after 30. Nothing logs
-player names, whispers or chat, and the game data is not backed up.
+player names, clues or chat, and the game data is not backed up.
 
 ## Environment
 

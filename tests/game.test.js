@@ -2,25 +2,26 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../server/game.js';
 import { lexicon } from '../server/lexicon.js';
-import { SIZES } from '../src/rules.js';
+import { BOARD, UNLIMITED } from '../src/rules.js';
 import { clash } from '../src/words.js';
 
 const now = 1_000_000;
 for (const lang of ['tr', 'en']) {
   const lex = lexicon(lang);
-  test(`${lang}: deals boards of the right shape with no clashing words`, () => {
-    for (const size of ['quick', 'classic']) for (let seed = 1; seed <= 150; seed++) {
-      const g = G.deal({ lex, size, first: seed % 2 ? 'sun' : 'moon', seed, now });
-      const s = SIZES[size];
-      assert.equal(g.words.length, s.cols * s.rows);
-      assert.equal(new Set(g.words).size, g.words.length);
-      assert.equal(G.total(g, g.first), s.first);
-      assert.equal(G.total(g, g.first === 'sun' ? 'moon' : 'sun'), s.second);
-      assert.equal(g.key.filter(k => k === 'eclipse').length, 1);
-      assert.equal(g.key.filter(k => k === 'cloud').length, s.cloud);
+  test(`${lang}: deals 25 words with 9 / 8 / 7 neutral / 1 bomb and no clashing words`, () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const first = seed % 2 ? 'orange' : 'blue';
+      const g = G.deal({ lex, first, seed, now });
+      assert.equal(g.words.length, 25); assert.equal(g.cols, 5);
+      assert.equal(new Set(g.words).size, 25);
+      assert.equal(g.first, first); assert.equal(g.turn, first); assert.equal(g.phase, 'clue');
+      assert.equal(G.total(g, first), BOARD.first);
+      assert.equal(G.total(g, first === 'orange' ? 'blue' : 'orange'), BOARD.second);
+      assert.equal(g.key.filter(k => k === 'bomb').length, 1);
+      assert.equal(g.key.filter(k => k === 'neutral').length, 7);
       const words = g.words.map(w => lex.words[w]);
       for (let i = 0; i < words.length; i++) for (let j = i + 1; j < words.length; j++) assert.ok(!clash(words[i], words[j], lang, true), `${words[i]} / ${words[j]}`);
-      for (const w of words) assert.ok(!['güneş', 'ay', 'bulut', 'tutulma', 'sun', 'moon', 'cloud', 'eclipse'].includes(w));
+      for (const w of words) assert.ok(!['turuncu', 'mavi', 'tarafsız', 'bomba', 'orange', 'blue', 'neutral', 'bomb'].includes(w));
     }
   });
   test(`${lang}: the same seed deals the same board`, () => {
@@ -28,91 +29,124 @@ for (const lang of ['tr', 'en']) {
   });
 }
 
-test('whispers: one word, a count of 1-4, never a board word or a form of one', () => {
+test('clues: one word, a number 0-9 or unlimited, never a showing board word or a form or part of one', () => {
   const lex = lexicon('tr');
   const g = G.deal({ lex, seed: 7, now });
   const board = lex.words[g.words[0]];
-  const err = (word, count) => { try { G.checkWhisper(g, lex, word, count); return null; } catch (e) { return e.code; } };
+  const err = (word, count) => { try { G.checkClue(g, lex, word, count); return null; } catch (e) { return e.code; } };
   assert.equal(err('iki kelime', 1), 'ONE_WORD');
   assert.equal(err('', 1), 'ONE_WORD');
   assert.equal(err('a1', 1), 'ONE_WORD');
-  assert.equal(err('deniz', 0), 'COUNT');
-  assert.equal(err('deniz', 5), 'COUNT');
+  assert.equal(err('deniz', -1), 'COUNT');
+  assert.equal(err('deniz', 10), 'COUNT');
   assert.equal(err('deniz', 1.5), 'COUNT');
+  assert.equal(err('deniz', '2'), 'COUNT');
+  for (const n of [0, 1, 9, UNLIMITED]) assert.notEqual(err('qwzx', n), 'COUNT');
   assert.equal(err(board, 1), 'ON_BOARD');
   assert.equal(err(board.toLocaleUpperCase('tr'), 1), 'ON_BOARD');
   assert.equal(err(`${board}lar`, 1), 'ON_BOARD');
+  // A covered word is fair game again.
+  g.revealed[0] = { by: 'x', team: 'orange' };
+  const others = g.words.slice(1).map(w => lex.words[w]);
+  if (!others.some(w => clash(board, w, 'tr'))) assert.equal(err(board, 1), null);
+});
+test('a part of a compound board word is not a clue', () => {
+  const lex = lexicon('en');
+  const g = G.deal({ lex, seed: 1, now });
+  const i = lex.words.indexOf('horseshoe') >= 0 ? lex.words.indexOf('horseshoe') : lex.words.findIndex(w => w.length >= 9);
+  g.words[0] = i;
+  const word = lex.words[i];
+  assert.throws(() => G.checkClue(g, lex, word.slice(0, 5), 1), { code: 'ON_BOARD' });
 });
 
-function game(first = 'sun') {
-  const lex = lexicon('en');
-  return G.deal({ lex, seed: 99, first, now });
-}
+function game(first = 'orange') { return G.deal({ lex: lexicon('en'), seed: 99, first, now }); }
 const tiles = (g, kind) => g.key.map((k, i) => (k === kind ? i : -1)).filter(i => i >= 0);
 
-test('a right pick keeps the turn; guesses run out after count + 1', () => {
+test('own card: keep guessing; guesses run out at the number plus one', () => {
   const g = game();
-  G.whisper(g, { team: 'sun', word: 'xyz', count: 1, by: 'a', now });
+  G.giveClue(g, { team: 'orange', word: 'xyz', count: 1, by: 'a', now });
   assert.equal(g.phase, 'guess'); assert.equal(g.guessesLeft, 2);
-  const [a, b] = tiles(g, 'sun');
-  assert.equal(G.pick(g, { team: 'sun', tile: a, by: 'p', now }), 'sun');
-  assert.equal(g.turn, 'sun');
-  G.pick(g, { team: 'sun', tile: b, by: 'p', now });
-  assert.equal(g.turn, 'moon'); assert.equal(g.phase, 'whisper'); assert.equal(g.log[0].end, 'done');
+  const [a, b] = tiles(g, 'orange');
+  assert.equal(G.pick(g, { team: 'orange', tile: a, by: 'p', now }), 'orange');
+  assert.equal(g.turn, 'orange');
+  G.pick(g, { team: 'orange', tile: b, by: 'p', now });
+  assert.equal(g.turn, 'blue'); assert.equal(g.phase, 'clue'); assert.equal(g.log[0].end, 'done');
 });
-test('a cloud or the other side ends the turn', () => {
+test('0 and unlimited allow any number of guesses, but at least one', () => {
+  for (const count of [0, UNLIMITED]) {
+    const g = game();
+    G.giveClue(g, { team: 'orange', word: 'xyz', count, by: 'a', now });
+    assert.equal(g.guessesLeft, null);
+    assert.throws(() => G.pass(g, { team: 'orange', now }), { code: 'PICK_FIRST' });
+    for (const tile of tiles(g, 'orange').slice(0, 6)) G.pick(g, { team: 'orange', tile, now });
+    assert.equal(g.turn, 'orange'); assert.equal(g.picks, 6);
+    G.pass(g, { team: 'orange', now });
+    assert.equal(g.turn, 'blue');
+  }
+});
+test('a neutral card or the other team’s card ends the turn, and theirs counts for them', () => {
   const g = game();
-  G.whisper(g, { team: 'sun', word: 'xyz', count: 3, by: 'a', now });
-  G.pick(g, { team: 'sun', tile: tiles(g, 'cloud')[0], by: 'p', now });
-  assert.equal(g.turn, 'moon'); assert.equal(g.log[0].end, 'cloud');
-  G.whisper(g, { team: 'moon', word: 'abc', count: 2, by: 'b', now });
-  G.pick(g, { team: 'moon', tile: tiles(g, 'sun')[0], by: 'q', now });
-  assert.equal(g.turn, 'sun'); assert.equal(g.log[1].end, 'miss');
-  assert.equal(G.found(g, 'sun'), 1);
+  G.giveClue(g, { team: 'orange', word: 'xyz', count: 3, by: 'a', now });
+  G.pick(g, { team: 'orange', tile: tiles(g, 'neutral')[0], by: 'p', now });
+  assert.equal(g.turn, 'blue'); assert.equal(g.log[0].end, 'neutral');
+  G.giveClue(g, { team: 'blue', word: 'abc', count: 2, by: 'b', now });
+  G.pick(g, { team: 'blue', tile: tiles(g, 'orange')[0], by: 'q', now });
+  assert.equal(g.turn, 'orange'); assert.equal(g.log[1].end, 'miss');
+  assert.equal(G.found(g, 'orange'), 1); assert.equal(G.left(g, 'orange'), 8);
 });
-test('the eclipse loses at once', () => {
+test('the bomb loses at once for the team that reveals it', () => {
   const g = game();
-  G.whisper(g, { team: 'sun', word: 'xyz', count: 2, by: 'a', now });
-  G.pick(g, { team: 'sun', tile: tiles(g, 'eclipse')[0], by: 'p', now });
-  assert.equal(g.phase, 'over'); assert.equal(g.winner, 'moon'); assert.equal(g.reason, 'eclipse');
+  G.giveClue(g, { team: 'orange', word: 'xyz', count: 2, by: 'a', now });
+  G.pick(g, { team: 'orange', tile: tiles(g, 'bomb')[0], by: 'p', now });
+  assert.equal(g.phase, 'over'); assert.equal(g.winner, 'blue'); assert.equal(g.reason, 'bomb'); assert.equal(g.log[0].end, 'bomb');
 });
-test('finding every tile wins, even when the other side reveals the last one', () => {
+test('a team wins when all its cards are revealed, even by the other team', () => {
   const g = game();
-  const moon = tiles(g, 'moon');
-  for (let i = 0; i < moon.length - 1; i++) g.revealed[moon[i]] = { by: 'x', team: 'moon' };
-  G.whisper(g, { team: 'sun', word: 'xyz', count: 1, by: 'a', now });
-  G.pick(g, { team: 'sun', tile: moon.at(-1), by: 'p', now });
-  assert.equal(g.winner, 'moon'); assert.equal(g.reason, 'found');
+  const blue = tiles(g, 'blue');
+  for (let i = 0; i < blue.length - 1; i++) g.revealed[blue[i]] = { by: 'x', team: 'blue' };
+  G.giveClue(g, { team: 'orange', word: 'xyz', count: 1, by: 'a', now });
+  G.pick(g, { team: 'orange', tile: blue.at(-1), by: 'p', now });
+  assert.equal(g.winner, 'blue'); assert.equal(g.reason, 'gift');
+  const h = game();
+  const orange = tiles(h, 'orange');
+  for (let i = 0; i < orange.length - 1; i++) h.revealed[orange[i]] = { by: 'x', team: 'orange' };
+  G.giveClue(h, { team: 'orange', word: 'xyz', count: 1, by: 'a', now });
+  G.pick(h, { team: 'orange', tile: orange.at(-1), by: 'p', now });
+  assert.equal(h.winner, 'orange'); assert.equal(h.reason, 'found');
 });
-test('passing needs a pick first; the wrong side cannot act', () => {
+test('ending guessing needs a guess first; the wrong team cannot act', () => {
   const g = game();
-  assert.throws(() => G.whisper(g, { team: 'moon', word: 'x', count: 1, now }), { code: 'NOT_YOUR_TURN' });
-  G.whisper(g, { team: 'sun', word: 'xyz', count: 2, by: 'a', now });
-  assert.throws(() => G.pass(g, { team: 'sun', now }), { code: 'PICK_FIRST' });
-  assert.throws(() => G.pick(g, { team: 'moon', tile: 0, now }), { code: 'NOT_YOUR_TURN' });
-  G.pick(g, { team: 'sun', tile: tiles(g, 'sun')[0], now });
-  assert.throws(() => G.pick(g, { team: 'sun', tile: tiles(g, 'sun')[0], now }), { code: 'TAKEN' });
-  G.pass(g, { team: 'sun', now });
-  assert.equal(g.turn, 'moon');
+  assert.throws(() => G.giveClue(g, { team: 'blue', word: 'x', count: 1, now }), { code: 'NOT_YOUR_TURN' });
+  G.giveClue(g, { team: 'orange', word: 'xyz', count: 2, by: 'a', now });
+  assert.throws(() => G.pass(g, { team: 'orange', now }), { code: 'PICK_FIRST' });
+  assert.throws(() => G.pick(g, { team: 'blue', tile: 0, now }), { code: 'NOT_YOUR_TURN' });
+  G.pick(g, { team: 'orange', tile: tiles(g, 'orange')[0], now });
+  assert.throws(() => G.pick(g, { team: 'orange', tile: tiles(g, 'orange')[0], now }), { code: 'TAKEN' });
+  G.pass(g, { team: 'orange', now });
+  assert.equal(g.turn, 'blue');
 });
-test('the clock passes the turn; a party round settles by standing after its turns', () => {
+test('the clock: extra time for the first clue, then the turn passes', () => {
   const lex = lexicon('tr');
-  const g = G.deal({ lex, seed: 3, timer: 45, maxTurns: 2, now });
-  assert.equal(G.tick(g, now + 44_000), false);
-  assert.equal(G.tick(g, now + 45_000), true);
-  assert.equal(g.turn, 'moon'); assert.equal(g.log[0].end, 'time');
-  G.whisper(g, { team: 'moon', word: 'x', count: 1, now: now + 46_000 });
-  G.pick(g, { team: 'moon', tile: tiles(g, 'moon')[0], now: now + 47_000 });
-  assert.equal(G.tick(g, now + 47_000 + 45_000), true);
-  assert.equal(g.phase, 'over'); assert.equal(g.winner, 'moon'); assert.equal(g.reason, 'turns');
+  const g = G.deal({ lex, seed: 3, timer: 'quick', now });
+  assert.equal(g.deadline, now + 120_000);
+  assert.equal(G.tick(g, now + 119_000), false);
+  assert.equal(G.tick(g, now + 120_000), true);
+  assert.equal(g.turn, 'blue'); assert.equal(g.log[0].end, 'time'); assert.equal(g.deadline, now + 120_000 + 90_000);
+  G.giveClue(g, { team: 'blue', word: 'x', count: 1, now: now + 121_000 });
+  assert.equal(g.deadline, now + 121_000 + 60_000);
+  assert.equal(G.tick(g, now + 181_000), true);
+  assert.equal(g.turn, 'orange'); assert.equal(g.phase, 'clue');
+  const off = G.deal({ lex, seed: 3, now });
+  assert.equal(off.deadline, null);
 });
 
 test('word clashes are symmetric and catch Turkish consonant softening', async () => {
-  const { clash } = await import('../src/words.js');
   const pairs = [['kitap', 'kitabı', true], ['ok', 'ağ', false], ['kartal', 'kartalı', true], ['at', 'satır', false], ['el', 'elektrik', false], ['ağaç', 'ağacı', true], ['renk', 'rengi', true]];
   for (const [a, b, want] of pairs) {
     assert.equal(clash(a, b, 'tr'), want, `${a}/${b}`);
     assert.equal(clash(b, a, 'tr'), want, `${b}/${a}`);
   }
   assert.equal(clash('el', 'elektrik', 'tr', true), true);
+  assert.equal(clash('horse', 'horseshoe', 'en'), true);
+  assert.equal(clash('shoe', 'horseshoe', 'en'), true);
 });

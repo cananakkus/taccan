@@ -1,32 +1,31 @@
 // Turkish and English. Keys are shared; `{name}` placeholders are filled by t().
 // Names are never followed by a Turkish suffix: sentences are built around them.
 const TR = {
-  tagline: 'Bir kelime, bir sayı. Gerisini takımın fısıltından çözsün.',
-  playNow: 'Hemen oyna', playFriends: 'Arkadaşlarla oyna', howTo: 'Nasıl oynanır?', iGuess: 'Ben bulayım', iWhisper: 'Ben fısıldayayım',
-  soloNote: 'Sen ve üç bot · 2–4 dakika', friendsNote: '2–8 kişi · bağlantıyla katıl, boş yerlere bot oturur',
-  sun: 'Güneş', moon: 'Ay', sunTeam: 'Güneş takımı', moonTeam: 'Ay takımı', cloud: 'Bulut', eclipse: 'Tutulma',
-  whisperer: 'Fısıldayan', listeners: 'Dinleyenler', listener: 'Dinleyen', you: 'sen', bot: 'bot', away: 'bağlantı yok', host: 'kurucu',
+  tagline: 'Bir kelime, bir sayı. İki takım, kendi kelimelerini ilk bulan kazanır.',
+  playNow: 'Hemen oyna', playFriends: 'Arkadaşlarla oyna', howTo: 'Nasıl oynanır?', iGuess: 'Ben tahmin edeyim', iGive: 'Ben ipucu vereyim',
+  soloNote: 'Sen ve üç bot · 5×5 tahta', friendsNote: '2–8 kişi · bağlantıyla katıl, boş yerlere bot oturur',
+  orange: 'Turuncu', blue: 'Mavi', orangeTeam: 'Turuncu takım', blueTeam: 'Mavi takım', neutral: 'Tarafsız', bomb: 'Bomba',
+  giver: 'İpucu veren', guessers: 'Tahminciler', guesser: 'Tahminci', you: 'sen', bot: 'bot', away: 'bağlantı yok', host: 'kurucu',
   // turn line
-  yourWhisper: 'Sıra sende: bir kelime ve sayı fısılda', yourGuess: 'Sıra sende: kelimeleri bul', yourGuessMore: 'Bir tane daha bulabilirsin, ya da sırayı bitir',
-  waitWhisper: '{name} fısıltıyı düşünüyor…', waitTeamGuess: 'Takımın arıyor', waitOtherWhisper: '{team} fısıldayanı düşünüyor…',
-  waitOtherGuess: '{team} arıyor', botsGuess: 'Botlar arıyor: {word} · {count}',
-  tapAgain: '{word} için bir daha dokun', pointHint: 'Bir kelimeye dokun, emin olunca bir daha dokun',
-  endTurn: 'Sırayı bitir', guessesLeft: '{n} hak', whisperPlaceholder: 'Tek kelime', whisperSend: 'Fısılda', count: 'Kaç kelime?',
-  keyHint: 'Renkleri yalnız fısıldayanlar görür', timeUp: 'Süre doldu',
+  yourClue: 'Sıra sende: bir kelime ve bir sayı ver', yourGuess: 'Sıra sende: kartlarınızı bulun', yourGuessMore: 'Devam edebilir ya da tahmini bitirebilirsin',
+  waitClue: '{name} ipucunu düşünüyor', waitTeamGuess: 'Takımın tahmin ediyor', waitOtherClue: '{team} takım ipucu düşünüyor', waitOtherGuess: '{team} takım tahmin ediyor',
+  starts: '{team} takım başlıyor', markHint: 'Karta dokun, işaretle; emin olunca ✓ ile aç', confirm: 'Aç',
+  endGuessing: 'Tahmini bitir', guessesLeft: '{n} tahmin hakkı', guessLeftOne: '1 tahmin hakkı', noLimit: 'Sınırsız tahmin', clueLabel: 'İpucu', cluePlaceholder: 'Tek kelime', giveClue: 'İpucunu ver', pickNumber: 'Kaç kart?',
+  unlimited: 'Sınırsız', timeUp: 'Süre doldu', leftToFind: '{n} kart kaldı',
   // reveals and log
-  revealSun: 'Güneş!', revealMoon: 'Ay!', revealCloud: 'Bulut: sıra geçti', revealEclipse: 'Tutulma!',
-  logTime: 'süre doldu', logPass: 'bitirdi', logCloud: 'buluta çarptı', logMiss: 'rakibe gitti', logDone: 'hak bitti',
-  puzzled: '{name} bu kelimeyi bilmiyor, sırayı bitirdi',
+  revealOwn: 'Doğru!', revealOther: '{team} takımın kartı', revealNeutral: 'Tarafsız', revealBomb: 'Bomba!',
+  log: 'Oyun kaydı', logEmpty: 'Henüz ipucu yok.', noClue: 'ipucu yok',
+  endTime: 'süre doldu', endPass: 'tahmini bitirdi', endNeutral: 'tarafsız kart', endMiss: 'rakibin kartı', endDone: 'hak bitti', endBomb: 'bomba', endWon: 'kazandı', endGift: 'rakibin son kartı',
   // result
-  youWin: 'Kazandınız!', youLose: 'Kaybettiniz', teamWins: '{team} kazandı', draw: 'Berabere',
-  whyFound: '{team} bütün kelimelerini buldu', whyEclipse: 'Tutulma açıldı', whyEclipseThem: 'Rakip Tutulma’yı açtı', whyTurns: 'Tur sınırı: daha çok bulan kazanır', whyForfeit: 'Rakip takım ayrıldı', whyAbandoned: 'Oyuncular ayrıldı',
-  playAgain: 'Yeniden oyna', nextWhisper: 'Bu sefer ben fısıldayayım', nextGuess: 'Bu sefer ben bulayım', rematch: 'Rövanş', rematchWait: 'Hazır ({n}/{m})', seeBoard: 'Tahtaya bak', toLobby: 'Lobiye dön',
-  partyNext: 'Sonuç partiye gitti. Parti birazdan devam eder.', rounds: 'Turlar',
+  youWin: 'Kazandınız!', youLose: 'Kaybettiniz', teamWins: '{team} takım kazandı', draw: 'Berabere',
+  whyFound: '{team} takım bütün kartlarını buldu', whyGift: 'Rakip, {team} takımın son kartını açtı', whyBomb: '{team} takım bombayı açtı', whyForfeit: 'Rakip takım ayrıldı', whyAbandoned: 'Oyuncular ayrıldı',
+  playAgain: 'Yeniden oyna', nextGive: 'Bu sefer ben ipucu vereyim', nextGuess: 'Bu sefer ben tahmin edeyim', rematch: 'Rövanş', rematchWait: 'Hazır ({n}/{m})', seeBoard: 'Tahtaya bak', toLobby: 'Lobiye dön',
+  partyNext: 'Sonuç partiye gitti. Parti birazdan devam eder.', keyShown: 'Bütün kartlar açıldı',
   // lobby
-  lobby: 'Oda', invite: 'Arkadaşlarını çağır', copy: 'Kopyala', share: 'Paylaş', copied: 'Bağlantı kopyalandı', start: 'Başlat', waitHost: 'Kurucu oyunu başlatacak',
-  sitWhisper: 'Fısılda', sitListen: 'Buraya geç', emptyBot: 'bot oynar', seatTaken: 'Bu yer dolu', teamFull: 'Bu takım dolu',
-  settings: 'Ayarlar', board: 'Tahta', quick: 'Hızlı 4×4', classic: 'Klasik 5×5', timer: 'Süre', off: 'Yok', words: 'Kelimeler', botLevel: 'Bot seviyesi',
-  easy: 'Kolay', normal: 'Orta', hard: 'Zor', turkish: 'Türkçe', english: 'English', secs: '{n} sn',
+  lobby: 'Oda', invite: 'Arkadaşlarını çağır', copy: 'Kopyala', share: 'Paylaş', copied: 'Bağlantı kopyalandı', start: 'Oyunu başlat', waitHost: 'Kurucu oyunu başlatacak',
+  joinGiver: 'İpucu ver', joinGuess: 'Tahmin et', emptyBot: 'bot oynar', shuffle: 'Takımları karıştır', hostSettings: 'Oda ayarları',
+  settings: 'Ayarlar', timer: 'Süre', timerOff: 'Yok', timerQuick: 'Hızlı', timerRelaxed: 'Rahat', timerQuickNote: 'İpucu 90 sn (ilki +30) · tahmin 60 sn', timerRelaxedNote: 'İpucu 3 dk (ilki +2 dk) · tahmin 90 sn',
+  words: 'Kelimeler', botLevel: 'Bot seviyesi', easy: 'Kolay', normal: 'Orta', hard: 'Zor', turkish: 'Türkçe', english: 'English',
   // menu
   menu: 'Menü', name: 'Adın', colour: 'Rengin', sound: 'Ses', soundOn: 'Açık', soundOff: 'Kapalı', language: 'Dil', leave: 'Odadan çık', newGame: 'Yeni oyun',
   signIn: 'Giriş yap', signOut: 'Çıkış yap', signedIn: '{name} olarak girdin', close: 'Kapat', help: 'Nasıl oynanır', gotIt: 'Anladım',
@@ -34,57 +33,58 @@ const TR = {
   // connection
   connecting: 'Bağlanıyor…', reconnecting: 'Yeniden bağlanıyor…', tryAgain: 'Tekrar dene', slow: 'Bağlantı yavaş, bekliyoruz…', replaced: 'Bu oyun başka bir sekmede açıldı.', backHome: 'Ana ekran',
   // errors
-  ONE_WORD: 'Tek bir kelime yaz (boşluksuz, yalnız harf).', COUNT: 'Bir sayı seç.', ON_BOARD: 'Bu kelime tahtada (ya da tahtadaki bir kelimenin bir hâli).',
-  UNKNOWN_WORD: 'Botlar bu kelimeyi tanımıyor. Daha bilinen bir kelime dene.', NOT_YOUR_TURN: 'Sıra sende değil.', NOT_NOW: 'Şimdi olmaz.', TAKEN: 'Bu kelime zaten açıldı.',
-  PICK_FIRST: 'Önce en az bir kelime seç.', ROOM_FULL: 'Bu oda dolu.', ROOM_GONE: 'Bu oda artık yok.', SEAT_GONE: 'Yerin artık yok. Yeni bir oyun başlat.', CLIENT_VERSION: 'Murmur güncellendi. Sayfayı yenile.',
+  ONE_WORD: 'Tek bir kelime yaz (boşluksuz, yalnız harf).', COUNT: 'Bir sayı seç.', ON_BOARD: 'Bu kelime tahtada, ya da tahtadaki bir kelimenin bir hâli ya da parçası. Başka bir kelime dene.',
+  UNKNOWN_WORD: 'Botlar bu kelimeyi tanımıyor. Daha bilinen bir kelime dene.', NOT_YOUR_TURN: 'Sıra sende değil.', NOT_NOW: 'Şimdi olmaz.', TAKEN: 'Bu kart zaten açıldı.',
+  PICK_FIRST: 'Önce en az bir kart aç.', ROOM_FULL: 'Bu oda dolu.', ROOM_GONE: 'Bu oda artık yok.', SEAT_GONE: 'Yerin artık yok. Yeni bir oyun başlat.', CLIENT_VERSION: 'Murmur güncellendi. Sayfayı yenile.',
   NOT_HOST: 'Bunu odayı kuran yapar.', TEAM_FULL: 'Bu takım dolu.', RATE: 'Biraz yavaş.', PARTY: 'Bu maçı parti yönetiyor.', STALE: 'Bu zaten oldu.', ACCOUNT: 'Hesap oturumu doğrulanamadı.', UNKNOWN: 'Bir şeyler ters gitti.',
-  NOT_WHISPERER: 'Fısıldayan sen değilsin.', NOT_LISTENER: 'Fısıldayan tahmin edemez.', NO_SEAT: 'Bağlantı yenileniyor…', VOICE_UNAVAILABLE: 'Sesli sohbet şu an açılamıyor.',
+  NOT_GIVER: 'İpucu veren sen değilsin.', NOT_GUESSER: 'İpucu veren tahmin edemez.', NO_SEAT: 'Bağlantı yenileniyor…', VOICE_UNAVAILABLE: 'Sesli sohbet şu an açılamıyor.', NO_TILE: 'Bu kart seçilemez.', TIMEOUT: 'Sunucu yanıt vermedi. Tekrar dene.',
   // help
-  helpHtml: `<p><b>İki takım:</b> <span class="t-sun">Güneş</span> ve <span class="t-moon">Ay</span>. Her takımda bir <b>fısıldayan</b>, gerisi <b>dinleyen</b>.</p>
-<p><b>Fısıldayan</b> hangi kelimenin hangi takımın olduğunu görür. Sırası gelince <b>tek bir kelime ve bir sayı</b> söyler: “DENİZ 2” = tahtada denizle ilgili iki kelimemiz var.</p>
-<p><b>Dinleyenler</b> kelimeye dokunur, emin olunca bir daha dokunur. Doğru bulursanız devam: sayının bir fazlasına kadar hakkınız var.</p>
-<p><span class="t-cloud">Bulut</span> ya da rakibin kelimesi sırayı bitirir. <span class="t-eclipse">Tutulma</span>’yı açan takım o anda kaybeder.</p>
-<p>Kendi kelimelerinin hepsini ilk bulan takım kazanır.</p>`,
-  keysHelp: 'Klavye: oklar kelimeler arasında gezer · Boşluk/Enter seçer · E sırayı bitirir',
+  helpHtml: `<p><b>İki takım:</b> <span class="t-orange">Turuncu</span> ve <span class="t-blue">Mavi</span>. Her takımda bir <b>ipucu veren</b>, gerisi <b>tahminci</b>.</p>
+<p>Tahtada 25 kelime var. Başlayan takımın 9 kartı, öbür takımın 8 kartı var; 7 kart <span class="t-neutral">tarafsız</span>, 1 kart <span class="t-bomb">bomba</span>. Hangi kartın ne olduğunu yalnız ipucu verenler görür.</p>
+<p><b>İpucu:</b> tek bir kelime ve bir sayı, ör. “DENİZ 2”. Tahtada görünen bir kelime, onun bir hâli ya da parçası olamaz. Sayı 0 ya da sınırsız da olabilir.</p>
+<p><b>Tahmin:</b> en az bir kart açmalısınız; en fazla sayının bir fazlası kadar (0 ve sınırsızda sınır yok). İlk tahminden sonra istediğiniz an bitirebilirsiniz. Karta dokunup işaretleyin, ✓ ile açın.</p>
+<p>Kendi kartınız: devam. Tarafsız kart ya da rakibin kartı sırayı bitirir (rakibin kartı onlara sayılır). <b>Bomba</b>yı açan takım o anda kaybeder.</p>
+<p>Bütün kartları açılan takım kazanır, son kartını rakip açsa bile.</p>`,
+  keysHelp: 'Klavye: oklar kartlar arasında gezer · Boşluk işaretler · Enter işaretli kartı açar · E tahmini bitirir · ipucu yazarken rakamlar sayıyı seçer',
 };
 const EN = {
-  tagline: 'One word, one number. Your team works out the rest from your whisper.',
-  playNow: 'Play now', playFriends: 'Play with friends', howTo: 'How to play', iGuess: 'I’ll guess', iWhisper: 'I’ll whisper',
-  soloNote: 'You and three bots · 2–4 minutes', friendsNote: '2–8 people · join by link, bots take empty seats',
-  sun: 'Sun', moon: 'Moon', sunTeam: 'Team Sun', moonTeam: 'Team Moon', cloud: 'Cloud', eclipse: 'Eclipse',
-  whisperer: 'Whisperer', listeners: 'Listeners', listener: 'Listener', you: 'you', bot: 'bot', away: 'offline', host: 'host',
-  yourWhisper: 'Your turn: whisper one word and a number', yourGuess: 'Your turn: find the words', yourGuessMore: 'You may try one more, or end the turn',
-  waitWhisper: '{name} is thinking of a whisper…', waitTeamGuess: 'Your team is looking', waitOtherWhisper: '{team} whisperer is thinking…',
-  waitOtherGuess: '{team} is looking', botsGuess: 'Bots are looking for: {word} · {count}',
-  tapAgain: 'Tap {word} again to pick it', pointHint: 'Tap a word, tap again when you are sure',
-  endTurn: 'End turn', guessesLeft: '{n} left', whisperPlaceholder: 'One word', whisperSend: 'Whisper', count: 'How many?',
-  keyHint: 'Only whisperers see the colours', timeUp: 'Time is up',
-  revealSun: 'Sun!', revealMoon: 'Moon!', revealCloud: 'Cloud: turn over', revealEclipse: 'Eclipse!',
-  logTime: 'out of time', logPass: 'stopped', logCloud: 'hit a cloud', logMiss: 'hit theirs', logDone: 'all used',
-  puzzled: '{name} does not know that word and ends the turn',
-  youWin: 'You win!', youLose: 'You lose', teamWins: '{team} wins', draw: 'Draw',
-  whyFound: '{team} found all its words', whyEclipse: 'The Eclipse was revealed', whyEclipseThem: 'They revealed the Eclipse', whyTurns: 'Out of turns: most words found wins', whyForfeit: 'The other team left', whyAbandoned: 'The players left',
-  playAgain: 'Play again', nextWhisper: 'Let me whisper this time', nextGuess: 'Let me guess this time', rematch: 'Rematch', rematchWait: 'Ready ({n}/{m})', seeBoard: 'See the board', toLobby: 'Back to the room',
-  partyNext: 'The result went to the party. The party carries on shortly.', rounds: 'Rounds',
-  lobby: 'Room', invite: 'Invite your friends', copy: 'Copy', share: 'Share', copied: 'Link copied', start: 'Start', waitHost: 'The host starts the game',
-  sitWhisper: 'Whisper', sitListen: 'Sit here', emptyBot: 'a bot plays', seatTaken: 'That seat is taken', teamFull: 'That team is full',
-  settings: 'Settings', board: 'Board', quick: 'Quick 4×4', classic: 'Classic 5×5', timer: 'Timer', off: 'Off', words: 'Words', botLevel: 'Bot level',
-  easy: 'Easy', normal: 'Normal', hard: 'Hard', turkish: 'Türkçe', english: 'English', secs: '{n} s',
+  tagline: 'One word, one number. Two teams race to find their words first.',
+  playNow: 'Play now', playFriends: 'Play with friends', howTo: 'How to play', iGuess: 'I’ll guess', iGive: 'I’ll give clues',
+  soloNote: 'You and three bots · 5×5 board', friendsNote: '2–8 people · join by link, bots take empty seats',
+  orange: 'Orange', blue: 'Blue', orangeTeam: 'Orange team', blueTeam: 'Blue team', neutral: 'Neutral', bomb: 'Bomb',
+  giver: 'Clue giver', guessers: 'Guessers', guesser: 'Guesser', you: 'you', bot: 'bot', away: 'offline', host: 'host',
+  yourClue: 'Your turn: give one word and a number', yourGuess: 'Your turn: find your team’s cards', yourGuessMore: 'Keep going, or end guessing',
+  waitClue: '{name} is thinking of a clue', waitTeamGuess: 'Your team is guessing', waitOtherClue: '{team} team is thinking of a clue', waitOtherGuess: '{team} team is guessing',
+  starts: '{team} team starts', markHint: 'Tap a card to mark it, then ✓ to reveal it', confirm: 'Reveal',
+  endGuessing: 'End guessing', guessesLeft: '{n} guesses left', guessLeftOne: '1 guess left', noLimit: 'No guess limit', clueLabel: 'Clue', cluePlaceholder: 'One word', giveClue: 'Give clue', pickNumber: 'How many cards?',
+  unlimited: 'Unlimited', timeUp: 'Time is up', leftToFind: '{n} cards left',
+  revealOwn: 'Correct!', revealOther: '{team} card', revealNeutral: 'Neutral', revealBomb: 'Bomb!',
+  log: 'Game log', logEmpty: 'No clues yet.', noClue: 'no clue',
+  endTime: 'out of time', endPass: 'ended guessing', endNeutral: 'neutral card', endMiss: 'their card', endDone: 'no guesses left', endBomb: 'bomb', endWon: 'won', endGift: 'their last card',
+  youWin: 'You win!', youLose: 'You lose', teamWins: '{team} team wins', draw: 'Draw',
+  whyFound: '{team} team found all its cards', whyGift: 'The other team revealed {team} team’s last card', whyBomb: '{team} team revealed the bomb', whyForfeit: 'The other team left', whyAbandoned: 'The players left',
+  playAgain: 'Play again', nextGive: 'Let me give clues this time', nextGuess: 'Let me guess this time', rematch: 'Rematch', rematchWait: 'Ready ({n}/{m})', seeBoard: 'See the board', toLobby: 'Back to the room',
+  partyNext: 'The result went to the party. The party carries on shortly.', keyShown: 'All cards revealed',
+  lobby: 'Room', invite: 'Invite your friends', copy: 'Copy', share: 'Share', copied: 'Link copied', start: 'Start game', waitHost: 'The host starts the game',
+  joinGiver: 'Give clues', joinGuess: 'Guess', emptyBot: 'a bot plays', shuffle: 'Shuffle teams', hostSettings: 'Room settings',
+  settings: 'Settings', timer: 'Timer', timerOff: 'Off', timerQuick: 'Quick', timerRelaxed: 'Relaxed', timerQuickNote: 'Clue 90 s (first +30) · guessing 60 s', timerRelaxedNote: 'Clue 3 min (first +2 min) · guessing 90 s',
+  words: 'Words', botLevel: 'Bot level', easy: 'Easy', normal: 'Normal', hard: 'Hard', turkish: 'Türkçe', english: 'English',
   menu: 'Menu', name: 'Your name', colour: 'Your colour', sound: 'Sound', soundOn: 'On', soundOff: 'Off', language: 'Language', leave: 'Leave the room', newGame: 'New game',
   signIn: 'Sign in', signOut: 'Sign out', signedIn: 'Signed in as {name}', close: 'Close', help: 'How to play', gotIt: 'Got it',
   voice: 'Voice chat', voiceJoin: 'Join voice', voiceLeave: 'Leave voice', mute: 'Mute', unmute: 'Unmute', voiceFailed: 'Could not open the microphone', voiceUnavailable: 'Voice chat is unavailable right now',
   connecting: 'Connecting…', reconnecting: 'Reconnecting…', tryAgain: 'Try again', slow: 'Slow connection, still trying…', replaced: 'This game was opened in another tab.', backHome: 'Home',
-  ONE_WORD: 'Type a single word (letters only, no spaces).', COUNT: 'Pick a number.', ON_BOARD: 'That word is on the board (or a form of one).',
-  UNKNOWN_WORD: 'The bots do not know that word. Try a more common one.', NOT_YOUR_TURN: 'It is not your turn.', NOT_NOW: 'Not now.', TAKEN: 'That word is already revealed.',
-  PICK_FIRST: 'Pick at least one word first.', ROOM_FULL: 'This room is full.', ROOM_GONE: 'This room no longer exists.', SEAT_GONE: 'Your seat is gone. Start a new game.', CLIENT_VERSION: 'Murmur was updated. Reload the page.',
+  ONE_WORD: 'Type a single word (letters only, no spaces).', COUNT: 'Pick a number.', ON_BOARD: 'That word is on the board, or is a form or part of a word on the board. Try another.',
+  UNKNOWN_WORD: 'The bots do not know that word. Try a more common one.', NOT_YOUR_TURN: 'It is not your turn.', NOT_NOW: 'Not now.', TAKEN: 'That card is already revealed.',
+  PICK_FIRST: 'Reveal at least one card first.', ROOM_FULL: 'This room is full.', ROOM_GONE: 'This room no longer exists.', SEAT_GONE: 'Your seat is gone. Start a new game.', CLIENT_VERSION: 'Murmur was updated. Reload the page.',
   NOT_HOST: 'Only the host can do that.', TEAM_FULL: 'That team is full.', RATE: 'Slow down a little.', PARTY: 'The party runs this match.', STALE: 'That already happened.', ACCOUNT: 'Could not check your account session.', UNKNOWN: 'Something went wrong.',
-  NOT_WHISPERER: 'You are not the whisperer.', NOT_LISTENER: 'Whisperers do not guess.', NO_SEAT: 'Reconnecting…', VOICE_UNAVAILABLE: 'Voice chat is unavailable right now.',
-  helpHtml: `<p><b>Two teams:</b> <span class="t-sun">Sun</span> and <span class="t-moon">Moon</span>. Each has one <b>whisperer</b>; everyone else <b>listens</b>.</p>
-<p>The <b>whisperer</b> sees which word belongs to which team. On their turn they say <b>one word and a number</b>: “OCEAN 2” = two of our words go with ocean.</p>
-<p><b>Listeners</b> tap a word, and tap again when sure. Right, and you go on: up to one more than the number.</p>
-<p>A <span class="t-cloud">Cloud</span> or the other team’s word ends the turn. Reveal the <span class="t-eclipse">Eclipse</span> and your team loses at once.</p>
-<p>The first team to find all its words wins.</p>`,
-  keysHelp: 'Keyboard: arrows move over the words · Space/Enter picks · E ends the turn',
+  NOT_GIVER: 'You are not the clue giver.', NOT_GUESSER: 'Clue givers do not guess.', NO_SEAT: 'Reconnecting…', VOICE_UNAVAILABLE: 'Voice chat is unavailable right now.', NO_TILE: 'That card cannot be chosen.', TIMEOUT: 'The server did not answer. Try again.',
+  helpHtml: `<p><b>Two teams:</b> <span class="t-orange">Orange</span> and <span class="t-blue">Blue</span>. Each has one <b>clue giver</b>; everyone else <b>guesses</b>.</p>
+<p>The board has 25 words. The starting team has 9 cards and the other team 8; 7 cards are <span class="t-neutral">neutral</span> and 1 is the <span class="t-bomb">bomb</span>. Only the clue givers see which card is which.</p>
+<p><b>The clue:</b> one word and a number, like “OCEAN 2”. It may not be a word showing on the board, or a form or part of one. The number may also be 0 or unlimited.</p>
+<p><b>Guessing:</b> you must reveal at least one card, and at most the number plus one (no limit after 0 or unlimited). After the first guess you may end guessing at any time. Tap a card to mark it, then ✓ to reveal it.</p>
+<p>Your own card: keep going. A neutral card or the other team’s card ends your turn (their card counts for them). Reveal the <b>bomb</b> and your team loses at once.</p>
+<p>A team wins when all its cards are revealed, even if the other team revealed the last one.</p>`,
+  keysHelp: 'Keyboard: arrows move over the cards · Space marks · Enter reveals a marked card · E ends guessing · while typing a clue, digits pick the number',
 };
 export const STRINGS = { tr: TR, en: EN };
 export function translator(lang) {

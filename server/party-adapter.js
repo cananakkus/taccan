@@ -17,8 +17,10 @@ export class PartyAdapter {
     this.db = new DatabaseSync(file);
     this.db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS matches (id TEXT PRIMARY KEY, payload TEXT NOT NULL, snapshot TEXT NOT NULL, outcome TEXT);');
     for (const row of this.db.prepare('SELECT * FROM matches').all()) {
-      const payload = JSON.parse(row.payload), snapshot = JSON.parse(row.snapshot);
-      this.rooms.set(row.id, { payload, room: restore(snapshot), outcome: row.outcome ? JSON.parse(row.outcome) : null, createdAt: payload.receivedAt || this.now(), endedAt: row.outcome ? this.now() : null });
+      const payload = JSON.parse(row.payload), snapshot = JSON.parse(row.snapshot), room = restore(snapshot);
+      // A match saved by an older build of the game cannot be restored: it is dropped.
+      if (!room) { this.db.prepare('DELETE FROM matches WHERE id = ?').run(row.id); continue; }
+      this.rooms.set(row.id, { payload, room, outcome: row.outcome ? JSON.parse(row.outcome) : null, createdAt: payload.receivedAt || this.now(), endedAt: row.outcome ? this.now() : null });
     }
   }
   // Tells the party service at once that this match has a result, so the party moves on

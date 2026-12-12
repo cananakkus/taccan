@@ -3,7 +3,7 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Murmur: a team word game of whispers. Sun against Moon, one whisperer each; one word and a number, find your team's words, never the Eclipse. Solo with bots, rooms with friends, Play parties. Turkish and English.",
+  "description": "Murmur: a team word game of one-word clues. Orange against Blue on a 5×5 board; each clue giver gives one word and a number, guessers find their team's cards and avoid the bomb. Solo with bots, rooms with friends, Play parties. Turkish and English.",
   "engines": {
     "node": ">=22.16"
   },

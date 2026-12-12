@@ -1,14 +1,14 @@
 // The association tables (lexicon/<lang>.json, built by tools/lexicon/build.mjs): the
-// board words, and for every known whisper how strongly it points at each board word.
+// board words, and for every known clue how strongly it points at each board word.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { fold, bases, clash, upper } from '../src/words.js';
 
-// Words that never go on the board: they are the game's own names (Sun, Moon, Cloud).
-const EXCLUDE = { tr: ['güneş', 'ay', 'bulut', 'tutulma'], en: ['sun', 'moon', 'cloud', 'eclipse'] };
-// Whispers bots never give: spy-game vocabulary that belongs to another game's identity, and
+// Words that never go on the board: they are the game's own names for teams and cards.
+const EXCLUDE = { tr: ['turuncu', 'mavi', 'tarafsız', 'bomba'], en: ['orange', 'blue', 'neutral', 'bomb'] };
+// Clues bots never give: spy-game vocabulary that belongs to another game's identity, and
 // English words that slipped into the Turkish table.
-const UNSAID = { tr: ['casus', 'ajan', 'suikastçı', 'suikast', 'tetikçi', 'kod', 'şifre', 'zoo', 'popcorn', 'postal', 'browni'], en: ['spy', 'spymaster', 'agent', 'operative', 'assassin', 'codename', 'codenames', 'hitman'] };
+const UNSAID = { tr: ['casus', 'ajan', 'suikastçı', 'suikast', 'tetikçi', 'kod', 'şifre', 'zoo', 'popcorn', 'postal', 'browni'], en: ['spy', 'spymaster', 'agent', 'operative', 'assassin', 'codename', 'codenames', 'hitman', 'dr', 'ai', 'et'] };
 
 export class Lexicon {
   constructor(data) {
@@ -24,13 +24,13 @@ export class Lexicon {
     this.wordIndex = new Map(this.words.map((w, i) => [w, i]));
   }
   strength(clue, word) { return this.links.get(clue)?.get(word) || 0; }
-  // The known whisper a typed word stands for (its own form, else a base form), or null.
+  // The known clue a typed word stands for (its own form, else a base form), or null.
   understand(typed) {
     const word = fold(typed, this.lang);
     for (const form of bases(word, this.lang)) if (this.links.has(form)) return form;
     return null;
   }
-  // Whether a whisper is a word on this board or a form of one.
+  // Whether a clue is a word on this board or a form of one.
   clashes(clue, board, strict = false) { return board.some(w => clash(clue, this.words[w], this.lang, strict)); }
 }
 
