@@ -1,4 +1,4 @@
-// Optional Play account sign-in (see clone-games/INFRA.md). The browser gets a short-lived
+// Optional Play account sign-in (see wleeaf/games/INFRA.md). The browser gets a short-lived
 // proof from /account/session/murmur (HS256, signed with PLAY_ACCOUNT_SECRET, audience
 // "murmur") and sends it on its socket; a guest sends nothing and plays as before.
 // With PLAY_ACCOUNT_SECRET unset, sign-in is off and every proof is refused.
