@@ -24,12 +24,30 @@ const store = {
 
 // ---------- Preferences ----------
 const navLang = (navigator.languages?.[0] || navigator.language || 'tr').toLowerCase().startsWith('tr') ? 'tr' : (navigator.language || '').toLowerCase().startsWith('en') ? 'en' : 'tr';
-let lang = cleanLang(params.get('lang') || store.get('lang', navLang));
+// Play-wide settings (play/docs/game-standard.md): name, colour, language and sound are shared by
+// every game on Play through the kit; without it (local development) the game keeps its own.
+const kit = window.PlayKit;
+let homeLink = null;
+// The way back to Play first in the bar, the Play links at the bottom of the menu; both follow the language.
+function paintPlayLinks() {
+  if (!kit || homeLink?.dataset.lang === lang) return;
+  const next = kit.home(lang); next.dataset.lang = lang; homeLink ? homeLink.replaceWith(next) : document.querySelector('header.topbar').prepend(next); homeLink = next;
+  const links = kit.links(lang); links.id = 'playLinks';
+  if ($('playLinks')) $('playLinks').replaceWith(links); else document.querySelector('#menu .sheet-foot').before(links);
+}
+let lang = cleanLang(kit ? kit.lang.get(['en', 'tr'], { fallback: 'tr' }) : params.get('lang') || store.get('lang', navLang));
 let t = translator(lang);
 let identity = { name: cleanName(store.get('name', ''), ''), color: cleanColor(store.get('color', COLORS[Math.floor(Math.random() * COLORS.length)])) };
 let prefs = cleanSettings(store.get('settings', null), { ...DEFAULT_SETTINGS, lang });
 let soloRole = store.get('role', 'guesser') === 'giver' ? 'giver' : 'guesser';
-const sound = new Sound(store.get('sound', true) !== false);
+const sound = new Sound(kit ? kit.sound.get(store.get('sound', true) !== false) : store.get('sound', true) !== false);
+// (The game stores a random colour at once, so only a chosen name is moved to Play.)
+if (kit) {
+  kit.profile.adopt({ name: identity.name });
+  const p = kit.profile.get();
+  if (p.name) identity.name = cleanName(p.name, '');
+  if (p.color) identity.color = cleanColor(kit.nearestColor(p.color, COLORS));
+}
 if (party) identity = { name: cleanName(party.name, identity.name, 18), color: party.color || identity.color };
 store.set('color', identity.color);
 
@@ -206,6 +224,7 @@ function paint() {
   $('reactions').hidden = !(view && view.room.mode !== 'solo' && s === 'game');
 }
 function paintTexts() {
+  paintPlayLinks();
   document.documentElement.lang = lang;
   $('tagline').textContent = t('tagline'); $('playNow').textContent = t('playNow'); $('playFriends').textContent = t('playFriends');
   $('soloNote').textContent = t('soloNote'); $('friendsNote').textContent = t('friendsNote'); $('howTo').textContent = t('howTo');
@@ -591,6 +610,11 @@ $('lobbyTeams').addEventListener('click', e => {
 $('startButton').onclick = () => { sound.unlock(); sound.tap(); request('start', {}).catch(err => toast(t(err.code), 'bad')); };
 $('copyInvite').onclick = async () => {
   const url = $('inviteUrl').value;
+  if (kit) {
+    const how = await kit.invite(url, { title: 'Murmur', text: t('tagline') });
+    if (how === 'copied') toast(t('copied')); else if (how === 'failed') $('inviteUrl').select();
+    return;
+  }
   if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: 'Murmur', text: t('tagline'), url }); return; } catch {} }
   try { await navigator.clipboard.writeText(url); toast(t('copied')); } catch { $('inviteUrl').select(); }
 };
@@ -615,7 +639,10 @@ function paintMenu() {
   $('nameInput').placeholder = me?.name || t('name');
 }
 $('menuButton').onclick = () => { $('menu').hidden = !$('menu').hidden; paintMenu(); };
-$('brand').onclick = () => { if (!view) return; $('menu').hidden = false; paintMenu(); };
+$('brand').onclick = () => {
+  // In a party match the logo goes to the party (through the kit), like every Play game's.
+  if (party && kit) { const a = kit.brand(document.createElement('a')); document.body.append(a); a.click(); a.remove(); return; }
+  if (!view) return; $('menu').hidden = false; paintMenu(); };
 $('closeMenu').onclick = () => { $('menu').hidden = true; };
 $('menu').addEventListener('click', e => { if (e.target === $('menu')) $('menu').hidden = true; });
 $('swatches').addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (!b) return; identity.color = b.dataset.c; store.set('color', identity.color); saveIdentity(); paintMenu(); });
@@ -627,12 +654,13 @@ function saveIdentity() {
   const typed = $('nameInput').value;
   identity.name = cleanName(typed, '', party ? 18 : 16);
   store.set('name', identity.name);
+  kit?.profile.set({ name: identity.name, color: identity.color });
   if (view) send('identity', { name: identity.name || undefined, color: identity.color });
   partyIdentity(party, { name: identity.name || me?.name, color: identity.color });
 }
 $('langSwitch').addEventListener('click', e => {
   const b = e.target.closest('button[data-lang]'); if (!b) return;
-  lang = b.dataset.lang; t = translator(lang); store.set('lang', lang);
+  lang = b.dataset.lang; t = translator(lang); store.set('lang', lang); kit?.lang.set(lang);
   prefs = { ...prefs, lang }; store.set('settings', prefs);
   boardKey = ''; paint();
 });
@@ -664,7 +692,7 @@ $('helpButton').onclick = () => $('helpDialog').showModal();
 $('howTo').onclick = () => $('helpDialog').showModal();
 $('menuHelp').onclick = () => { $('menu').hidden = true; $('helpDialog').showModal(); };
 for (const id of ['closeHelp', 'gotIt']) $(id).onclick = () => { $('helpDialog').close(); store.set('helped', true); };
-$('soundButton').onclick = () => { sound.setEnabled(!sound.enabled); store.set('sound', sound.enabled); paintSound(); sound.tap(); };
+$('soundButton').onclick = () => { sound.setEnabled(!sound.enabled); store.set('sound', sound.enabled); kit?.sound.set(sound.enabled); paintSound(); sound.tap(); };
 $('reactions').innerHTML = `<button class="react-toggle" aria-label="🙂"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5q3.5 3 7 0"/><path d="M9 9.5h.01M15 9.5h.01" stroke-width="3"/></svg></button>${REACTIONS.map(r => `<button data-r="${r}">${r}</button>`).join('')}`;
 $('reactions').addEventListener('click', e => {
   if (e.target.closest('.react-toggle')) { $('reactions').classList.toggle('open'); return; }
