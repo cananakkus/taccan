@@ -52,7 +52,7 @@ if (party) identity = { name: cleanName(party.name, identity.name, 18), color: p
 store.set('color', identity.color);
 
 // ---------- Connection ----------
-let socket = null, seat = party ? { room: party.room, token: party.token } : store.get('seat', null, true);
+let socket = null, seat = party ? { room: party.room, token: party.token } : store.get('session', null, true);
 let intent = null;            // what the next hello asks for: { create: 'solo'|'room', ... } or { join: code }
 let wanted = false, everOpened = false, gone = false, account = null, slowTimer = null;
 const acks = new Map(); let nextId = 1;
@@ -98,12 +98,12 @@ function hello() {
   if (!body) { wanted = false; socket?.close(); paint(); return; }
   request('hello', body).then(reply => {
     seat = { room: reply.room, token: reply.token }; intent = null;
-    if (!party) store.set('seat', seat, true);
+    if (!party) store.set('session', seat, true);
     if (reply.mode === 'room' && !params.get('room')) history.replaceState(null, '', `${BASE}?room=${reply.room}`);
   }).catch(error => {
     if (error.code === 'TIMEOUT' || error.code === 'NO_SEAT') return; // the watchdog brings the socket back
     wanted = false; socket?.close(); socket = null;
-    if (['ROOM_GONE', 'SEAT_GONE', 'ACCOUNT', 'ROOM_FULL'].includes(error.code)) { seat = null; store.remove('seat', true); if (params.get('room')) history.replaceState(null, '', BASE); }
+    if (['ROOM_GONE', 'SEAT_EXPIRED', 'ACCOUNT', 'ROOM_FULL'].includes(error.code)) { seat = null; store.remove('session', true); if (params.get('room')) history.replaceState(null, '', BASE); }
     view = null; paint(); toast(t(error.code), 'bad');
   });
 }
@@ -263,12 +263,15 @@ function paintScore() {
   const g = view?.game, el = $('score');
   el.hidden = !g || screen() !== 'game';
   if (el.hidden) return;
+  const r = view.room, tally = r.mode !== 'party' && r.tally.orange + r.tally.blue > 0 ? r.tally : null;
   for (const team of TEAMS) {
     const b = team === 'orange' ? $('scoreOrange') : $('scoreBlue');
-    const html = `${SVG[team]}<b>${g.left[team]}</b>`;
+    // The team's rounds won in this room, once one has ended (never in a party match).
+    const won = tally ? `<i class="won">${tally[team]}</i>` : '';
+    const html = `${SVG[team]}<b>${g.left[team]}</b>${won}`;
     if (b.dataset.html !== html) { b.dataset.html = html; b.innerHTML = html; }
     b.classList.toggle('active', g.phase !== 'over' && g.turn === team);
-    b.setAttribute('aria-label', `${t(`${team}Team`)}: ${t('leftToFind', { n: g.left[team] })}`);
+    b.setAttribute('aria-label', `${t(`${team}Team`)}: ${t('leftToFind', { n: g.left[team] })}${tally ? ` · ${t('roomWins', { n: tally[team] })}` : ''}`);
     b.title = b.getAttribute('aria-label');
   }
 }
@@ -682,7 +685,7 @@ function leave() {
   $('menu').hidden = true;
   voice?.leave();
   if (socket?.readyState === 1) { send('leave'); try { socket.close(1000, 'Left'); } catch {} }
-  wanted = false; socket = null; seat = null; view = null; me = null; store.remove('seat', true);
+  wanted = false; socket = null; seat = null; view = null; me = null; store.remove('session', true);
   history.replaceState(null, '', BASE);
   paint();
 }

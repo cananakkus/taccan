@@ -156,7 +156,7 @@ test('reconnect: a token resumes the seat; a second tab replaces the first', () 
   const again = say(b, { type: 'hello', v: V, room: first.room, token: first.token });
   assert.ok(again.ok); assert.equal(again.you, first.you);
   assert.equal(a.closed, 4000);
-  assert.equal(say(new FakeSocket(), { type: 'hello', v: V, room: first.room, token: 'nope' }).code, 'SEAT_GONE');
+  assert.equal(say(new FakeSocket(), { type: 'hello', v: V, room: first.room, token: 'nope' }).code, 'SEAT_EXPIRED');
   assert.equal(say(new FakeSocket(), { type: 'hello', v: V, room: 'ZZZZZ', token: first.token }).code, 'ROOM_GONE');
   assert.equal(say(new FakeSocket(), { type: 'hello', v: 2, create: 'solo' }).code, 'CLIENT_VERSION');
   assert.equal(say(new FakeSocket(), { type: 'hello', v: V, room: first.room }).code, 'ROOM_GONE', 'a solo room cannot be joined');
@@ -230,4 +230,54 @@ test('party: house bots fill a team; the board follows the players\' language; r
   const result = hub.partyResult(room);
   assert.ok(result); assert.equal(result.reason, 'forfeit');
   assert.ok(!result.winners.includes(ids[0]) && !result.winners.includes(ids[1]));
+});
+
+// ---------- Rooms standard: the team tally and the rematch ----------
+function roomOfThree(seed = 7) {
+  const env = setup(seed), { hub, say } = env;
+  const a = new FakeSocket(), b = new FakeSocket(), c = new FakeSocket();
+  const created = say(a, { type: 'hello', v: V, create: 'room', settings: { lang: 'en' }, name: 'Ana', lang: 'en' });
+  say(b, { type: 'hello', v: V, room: created.room, name: 'Bo', lang: 'en' });
+  say(c, { type: 'hello', v: V, room: created.room, name: 'Cem', lang: 'en' });
+  assert.ok(say(a, { type: 'start' }).ok);
+  const room = hub.rooms.get(created.room);
+  const finish = winner => { Object.assign(room.game, { phase: 'over', winner, reason: 'found' }); hub.settle(room); hub.changed(room); hub.flush(); };
+  return { ...env, a, b, c, room, finish };
+}
+
+test('the team tally counts each finished round once and is kept across rematches', () => {
+  const { a, b, c, say, room, finish } = roomOfThree();
+  finish('orange');
+  assert.deepEqual(a.last().room.tally, { orange: 1, blue: 0 });
+  for (const ws of [a, b, c]) say(ws, { type: 'rematch' });
+  assert.equal(room.phase, 'playing'); assert.equal(room.round, 2);
+  finish('blue');
+  assert.deepEqual(b.last().room.tally, { orange: 1, blue: 1 });
+});
+
+test('rematch: someone away does not hold it up; it starts when the last holdout drops', () => {
+  const { hub, a, b, c, say, room, finish } = roomOfThree(8);
+  finish('orange');
+  hub.detach(c);
+  say(b, { type: 'rematch' });
+  assert.equal(room.phase, 'over', 'Ana is here and has not asked yet');
+  say(a, { type: 'rematch' });
+  assert.equal(room.phase, 'playing', 'Cem is away: his seat stays, the round starts');
+  assert.ok(room.players.some(p => p.name === 'Cem' && !p.bot), 'the away seat is kept');
+  finish('blue');
+  say(b, { type: 'rematch' }); say(c, { type: 'rematch' });
+  assert.equal(room.phase, 'over');
+  hub.detach(a); hub.flush();
+  assert.equal(room.phase, 'playing', 'the holdout dropped: the next round starts');
+  assert.equal(room.round, 3);
+});
+
+test('rematch: the last holdout leaving for good starts it too', () => {
+  const { hub, b, c, say, room, finish } = roomOfThree(9);
+  finish('orange');
+  say(b, { type: 'rematch' }); say(c, { type: 'rematch' });
+  const host = room.players.find(p => p.name === 'Ana');
+  hub.detach(host.ws, true); hub.flush();
+  assert.equal(room.phase, 'playing');
+  assert.equal(room.players.some(p => p.name === 'Ana'), false);
 });

@@ -144,8 +144,8 @@ export class RoomHub {
       room = this.rooms.get(String(msg.room).toUpperCase());
       need(room, 'ROOM_GONE');
       player = room.players.find(p => p.token && p.token === msg.token);
-      need(player, 'SEAT_GONE');
-      need(!player.out, 'SEAT_GONE');
+      need(player, 'SEAT_EXPIRED');
+      need(!player.out, 'SEAT_EXPIRED');
       if (player.account && player.account.id !== ws.account?.id) throw new Fail('ACCOUNT');
     } else if (msg.create === 'solo' || msg.create === 'room') {
       ({ room, player } = msg.create === 'solo' ? this.createSolo({ ...identity, settings: msg.settings, role: msg.role }) : this.createRoom({ ...identity, settings: msg.settings }));
@@ -176,7 +176,18 @@ export class RoomHub {
     this.voice?.leave(room, player);
     if (left && room.mode !== 'party') this.remove(room, player);
     if (!this.humans(room).some(p => p.connected)) room.idleSince = this.now();
+    this.maybeRematch(room);
     this.changed(room);
+  }
+  // A finished friends room deals again once every connected person has asked for a rematch.
+  // Someone away keeps their seat (a stand-in bot plays it after 12 s) and doesn't hold it up;
+  // this runs on every accept and on every disconnect or departure.
+  maybeRematch(room) {
+    if (room.mode !== 'room' || room.phase !== 'over' || !this.rooms.has(room.code)) return false;
+    const here = this.humans(room).filter(p => p.connected);
+    if (!here.length || !here.every(p => room.rematch.has(p.id))) return false;
+    this.start(room);
+    return true;
   }
   // Leaving for good: in a round, a bot takes the seat; in the lobby the seat goes.
   remove(room, player) {
@@ -258,7 +269,7 @@ export class RoomHub {
       case 'rematch': {
         need(room.mode === 'room' && room.phase === 'over', 'NOT_NOW');
         room.rematch.add(player.id);
-        if (this.humans(room).filter(p => p.connected).every(p => room.rematch.has(p.id))) { this.start(room); return {}; }
+        if (this.maybeRematch(room)) return {};
         break;
       }
       case 'lobby': {
@@ -326,7 +337,8 @@ export class RoomHub {
     return {};
   }
 
-  // A round that has just ended: count it once.
+  // A round that has just ended: count it once. The room's tally (rounds won per team) is its
+  // series score: kept across rematches, shown in the bar, gone with the room.
   settle(room) {
     const game = room.game;
     if (!game || game.phase !== 'over' || room.counted) return;
