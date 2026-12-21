@@ -27,14 +27,6 @@ const navLang = (navigator.languages?.[0] || navigator.language || 'tr').toLower
 // Play-wide settings (play/docs/game-standard.md): name, colour, language and sound are shared by
 // every game on Play through the kit; without it (local development) the game keeps its own.
 const kit = window.PlayKit;
-let homeLink = null;
-// The way back to Play first in the bar, the Play links at the bottom of the menu; both follow the language.
-function paintPlayLinks() {
-  if (!kit || homeLink?.dataset.lang === lang) return;
-  const next = kit.home(lang); next.dataset.lang = lang; homeLink ? homeLink.replaceWith(next) : document.querySelector('header.topbar').prepend(next); homeLink = next;
-  const links = kit.links(lang); links.id = 'playLinks';
-  if ($('playLinks')) $('playLinks').replaceWith(links); else document.querySelector('#menu .sheet-foot').before(links);
-}
 let lang = cleanLang(kit ? kit.lang.get(['en', 'tr'], { fallback: 'tr' }) : params.get('lang') || store.get('lang', navLang));
 let t = translator(lang);
 let identity = { name: cleanName(store.get('name', ''), ''), color: cleanColor(store.get('color', COLORS[Math.floor(Math.random() * COLORS.length)])) };
@@ -224,7 +216,6 @@ function paint() {
   $('reactions').hidden = !(view && view.room.mode !== 'solo' && s === 'game');
 }
 function paintTexts() {
-  paintPlayLinks();
   document.documentElement.lang = lang;
   $('tagline').textContent = t('tagline'); $('playNow').textContent = t('playNow'); $('playFriends').textContent = t('playFriends');
   $('soloNote').textContent = t('soloNote'); $('friendsNote').textContent = t('friendsNote'); $('howTo').textContent = t('howTo');
@@ -263,15 +254,12 @@ function paintScore() {
   const g = view?.game, el = $('score');
   el.hidden = !g || screen() !== 'game';
   if (el.hidden) return;
-  const r = view.room, tally = r.mode !== 'party' && r.tally.orange + r.tally.blue > 0 ? r.tally : null;
   for (const team of TEAMS) {
     const b = team === 'orange' ? $('scoreOrange') : $('scoreBlue');
-    // The team's rounds won in this room, once one has ended (never in a party match).
-    const won = tally ? `<i class="won">${tally[team]}</i>` : '';
-    const html = `${SVG[team]}<b>${g.left[team]}</b>${won}`;
+    const html = `${SVG[team]}<b>${g.left[team]}</b>`;
     if (b.dataset.html !== html) { b.dataset.html = html; b.innerHTML = html; }
     b.classList.toggle('active', g.phase !== 'over' && g.turn === team);
-    b.setAttribute('aria-label', `${t(`${team}Team`)}: ${t('leftToFind', { n: g.left[team] })}${tally ? ` · ${t('roomWins', { n: tally[team] })}` : ''}`);
+    b.setAttribute('aria-label', `${t(`${team}Team`)}: ${t('leftToFind', { n: g.left[team] })}`);
     b.title = b.getAttribute('aria-label');
   }
 }

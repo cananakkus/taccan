@@ -35,7 +35,7 @@ const TR = {
   // errors
   ONE_WORD: 'Tek bir kelime yaz (boşluksuz, yalnız harf).', COUNT: 'Bir sayı seç.', ON_BOARD: 'Bu kelime tahtada, ya da tahtadaki bir kelimenin bir hâli ya da parçası. Başka bir kelime dene.',
   UNKNOWN_WORD: 'Botlar bu kelimeyi tanımıyor. Daha bilinen bir kelime dene.', NOT_YOUR_TURN: 'Sıra sende değil.', NOT_NOW: 'Şimdi olmaz.', TAKEN: 'Bu kart zaten açıldı.',
-  PICK_FIRST: 'Önce en az bir kart aç.', ROOM_FULL: 'Bu oda dolu.', ROOM_GONE: 'Bu oda artık yok.', SEAT_EXPIRED: 'Yerinin süresi doldu. Yeni bir oyun başlat.', roomWins: 'bu odada {n} galibiyet', CLIENT_VERSION: 'Murmur güncellendi. Sayfayı yenile.',
+  PICK_FIRST: 'Önce en az bir kart aç.', ROOM_FULL: 'Bu oda dolu.', ROOM_GONE: 'Bu oda artık yok.', SEAT_EXPIRED: 'Yerinin süresi doldu. Yeni bir oyun başlat.', CLIENT_VERSION: 'Murmur güncellendi. Sayfayı yenile.',
   NOT_HOST: 'Bunu odayı kuran yapar.', TEAM_FULL: 'Bu takım dolu.', RATE: 'Biraz yavaş.', PARTY: 'Bu maçı parti yönetiyor.', STALE: 'Bu zaten oldu.', ACCOUNT: 'Hesap oturumu doğrulanamadı.', UNKNOWN: 'Bir şeyler ters gitti.',
   NOT_GIVER: 'İpucu veren sen değilsin.', NOT_GUESSER: 'İpucu veren tahmin edemez.', NO_SEAT: 'Bağlantı yenileniyor…', VOICE_UNAVAILABLE: 'Sesli sohbet şu an açılamıyor.', NO_TILE: 'Bu kart seçilemez.', TIMEOUT: 'Sunucu yanıt vermedi. Tekrar dene.',
   // help
@@ -75,7 +75,7 @@ const EN = {
   connecting: 'Connecting…', reconnecting: 'Reconnecting…', tryAgain: 'Try again', slow: 'Slow connection, still trying…', replaced: 'This game was opened in another tab.', backHome: 'Home',
   ONE_WORD: 'Type a single word (letters only, no spaces).', COUNT: 'Pick a number.', ON_BOARD: 'That word is on the board, or is a form or part of a word on the board. Try another.',
   UNKNOWN_WORD: 'The bots do not know that word. Try a more common one.', NOT_YOUR_TURN: 'It is not your turn.', NOT_NOW: 'Not now.', TAKEN: 'That card is already revealed.',
-  PICK_FIRST: 'Reveal at least one card first.', ROOM_FULL: 'This room is full.', ROOM_GONE: 'This room no longer exists.', SEAT_EXPIRED: 'Your seat has expired. Start a new game.', roomWins: '{n} won in this room', CLIENT_VERSION: 'Murmur was updated. Reload the page.',
+  PICK_FIRST: 'Reveal at least one card first.', ROOM_FULL: 'This room is full.', ROOM_GONE: 'This room no longer exists.', SEAT_EXPIRED: 'Your seat has expired. Start a new game.', CLIENT_VERSION: 'Murmur was updated. Reload the page.',
   NOT_HOST: 'Only the host can do that.', TEAM_FULL: 'That team is full.', RATE: 'Slow down a little.', PARTY: 'The party runs this match.', STALE: 'That already happened.', ACCOUNT: 'Could not check your account session.', UNKNOWN: 'Something went wrong.',
   NOT_GIVER: 'You are not the clue giver.', NOT_GUESSER: 'Clue givers do not guess.', NO_SEAT: 'Reconnecting…', VOICE_UNAVAILABLE: 'Voice chat is unavailable right now.', NO_TILE: 'That card cannot be chosen.', TIMEOUT: 'The server did not answer. Try again.',
   helpHtml: `<p><b>Two teams:</b> <span class="t-orange">Orange</span> and <span class="t-blue">Blue</span>. Each has one <b>clue giver</b>; everyone else <b>guesses</b>.</p>
