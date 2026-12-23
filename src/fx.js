@@ -25,7 +25,7 @@ function nearest(w, h, at, avoid, tail = 0) {
     const above = y + h / 2 < at.y, dy = Math.abs(y + h / 2 - at.y) * 1.2; if (best && dy >= best.d) continue;
     const t = above ? y : y - tail, b = above ? y + h + tail : y + h, row = avoid.filter(o => o.t < b && o.b > t);
     for (const way of [1, -1]) {
-      let x = home, o; while (x >= 4 && x <= far && (o = row.find(o => o.l < x + w && o.r > x))) x = way > 0 ? o.r : o.l - w;
+      let x = home, o; while (x >= 4 && x <= far && (o = row.find(o => o.l < x + w && o.r > x))) x = way > 0 ? o.r + 0.5 : o.l - w - 0.5; // half a pixel on, so that rounding cannot find the same one again
       if (x < 4 || x > far) continue; const d = dy + Math.max(0, Math.abs(x + w / 2 - at.x) - w * 0.3); if (!best || d < best.d) best = { x, y, d, above };
     }
   }
@@ -55,6 +55,11 @@ export function speech(id, anchor, text, team) {
 }
 // The cards moved under what was said (another screen size, a taller dock): find each remark a new place.
 export function resettle() { let words = null; for (const el of speaking.values()) if (el.isConnected) settle(el, words ||= inPlay()); for (const s of air.querySelectorAll('.shot.hit')) s.remove(); }
+// Cards also move without the board changing size (marked, put down): a remark that has come to lie on a word moves.
+setInterval(() => {
+  let words = null;
+  for (const el of speaking.values()) if (el.isConnected && !el.classList.contains('bye')) { const l = parseFloat(el.style.left), t = parseFloat(el.style.top); if (!clear(words ||= inPlay(), l, t, l + el.offsetWidth, t + el.offsetHeight)) settle(el, words); }
+}, 200);
 function settle(el, words = inPlay()) {
   const at = centre(el.anchor), avoid = [...words]; let best = null; el.style.left = el.style.top = '0px';
   for (const other of speaking.values()) if (other !== el && other.isConnected) avoid.push({ l: parseFloat(other.style.left) - 3, t: parseFloat(other.style.top) - 3, r: parseFloat(other.style.left) + other.offsetWidth + 3, b: parseFloat(other.style.top) + other.offsetHeight + 3 });
