@@ -75,7 +75,7 @@ input::placeholder { color: #857b80; opacity: 1; }
 .clue-line { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 2px 7px; width: 100%; padding: 3px 4px 5px; border-bottom: 2px solid currentColor; text-align: left; color: inherit; }
 .clue-line b { font: 400 21px/1.1 var(--poster); letter-spacing: .02em; overflow: hidden; text-overflow: ellipsis; } .clue-line em { font: 400 21px/1 var(--poster); }
 .clue-line .got { display: flex; gap: 3px; } .clue-line .got i { width: 11px; height: 11px; border-radius: 50%; border: 2px solid currentColor; } .clue-line .got i.on { background: currentColor; }
-.clue-line small { grid-column: 1 / -1; font-size: 13px; line-height: 1.2; } .clue-line.done { opacity: .62; } .clue-line.sel { background: rgb(255 246 228 / .3); }
+.clue-line small { grid-column: 1 / -1; font-size: 13px; line-height: 1.2; } .clue-line.done { opacity: .72; } .game:has(.board.over) .clue-line { opacity: 1; } .clue-line.sel { background: rgb(255 246 228 / .3); }
 
 .mid { position: relative; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); gap: 12px; padding: 12px 18px 14px; min-width: 0; min-height: 0; }
 .banner { position: relative; height: 76px; display: flex; align-items: center; gap: 14px; padding: 4px 12px 6px 16px; border: var(--edge); border-radius: 18px; background: var(--paper); box-shadow: var(--drop); justify-self: center; max-width: 100%; min-width: min(520px, 100%); transition: background .2s; }
@@ -154,7 +154,8 @@ input::placeholder { color: #857b80; opacity: 1; }
 .ring { width: 20px; height: 20px; margin: -10px; border-radius: 50%; border: 6px solid var(--yes); animation: ring .5s ease-out forwards; } @keyframes ring { to { transform: scale(12); opacity: 0; border-width: 1px; } }
 .nudge { animation: nudge .35s; } @keyframes nudge { 25% { translate: 5px 0; } 60% { translate: -4px 2px; } }
 #flock { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 15; pointer-events: none; }
-.catastrophe { position: absolute; inset: 0; z-index: 30; background: var(--ink); display: grid; place-items: end center; overflow: hidden; animation: dark .22s; } .catastrophe img { width: min(96vw, 105vh); max-height: 84vh; object-fit: contain; animation: pounce .5s cubic-bezier(.2, 1.4, .4, 1); } .catastrophe b { position: absolute; top: 5vh; left: 0; right: 0; text-align: center; font: 400 min(13vw, 110px)/1 var(--poster); color: #ffd23f; animation: shout .5s .15s var(--spring) backwards; } .catastrophe.bye { transform: translateY(100%); transition: transform .5s cubic-bezier(.6, 0, .8, .3); }
+.catastrophe { position: absolute; inset: 0; z-index: 30; background: var(--ink); display: grid; place-items: end center; overflow: hidden; animation: dark .22s; } .catastrophe img { width: min(96vw, 105vh); max-height: 84vh; object-fit: contain; animation: pounce .5s cubic-bezier(.2, 1.4, .4, 1); } .catastrophe b { position: absolute; top: 5vh; left: 0; right: 0; text-align: center; font: 400 min(13vw, 110px, 17vh)/1 var(--poster); word-spacing: .14em; color: #ffd23f; animation: shout .5s .15s var(--spring) backwards; } .catastrophe.bye { transform: translateY(100%); transition: transform .5s cubic-bezier(.6, 0, .8, .3); }
+@media (max-width: 760px) and (orientation: portrait) { .catastrophe img { width: 128vw; max-width: none; } .catastrophe b { top: 13vh; font-size: 19vw; } }
 @keyframes dark { from { opacity: 0; } } @keyframes pounce { from { transform: translateY(70%) scale(.7); } }
 
 /* ---------- Home ---------- */

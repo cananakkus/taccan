@@ -1,5 +1,6 @@
 // Plays a whole round in real browsers of three sizes beside people on sockets, and takes a
 // picture at every kind of moment. Needs a server on PORT (production build).
+// CAT=1 ends it on the black cat.
 //   PLAYWRIGHT=.../index.mjs OUT=dir node tests/tools/look.mjs <people> <tr|en> <desk,phone,land> [speed]
 import { mkdirSync } from 'node:fs';
 import { Person, reading, plan, myTurn, sleep } from './people.mjs';
@@ -30,9 +31,10 @@ await host.click('#startButton'); await sleep(700); await shot(null, '03-deal');
 const state = async x => (x.page ? st(x.page) : x.q.s), rnd = (a, z) => a + Math.random() * (z - a);
 const done = new Set(), once = async (name, p) => { if (!done.has(name)) { done.add(name); await shot(p, name); } };
 const tap = async (x, i) => { if (x.page) await x.page.locator('#board .card').nth(i).click(); else await x.q.req('mark', { tile: i, on: true }).catch(() => {}); };
-async function turnCard(x, i, g, name) {
+async function turnCard(x, i, g, name, doomed) {
   if (!x.page) { x.q.ws.send(JSON.stringify({ type: 'lift', tile: i, ms: 800 })); await sleep(450); if (name) await shot(null, `${name}-lift`); await sleep(400); await x.q.req('pick', { tile: i, turn: g.turnNo }).catch(e => console.log('pick', e.code)); }
-  else { const box = await x.page.locator('#board .card').nth(i).boundingBox(); await x.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await x.page.mouse.down(); await sleep(650); if (name) await shot(null, `${name}-lift`); await sleep(1100); await x.page.mouse.up(); }
+  else { const box = await x.page.locator('#board .card').nth(i).boundingBox(); await x.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await x.page.mouse.down(); await sleep(650); if (name && !doomed) await shot(null, `${name}-lift`); await sleep(doomed ? 850 : 1100); await x.page.mouse.up(); }
+  if (doomed) { await Promise.all(Object.entries(pages).map(async ([k, q]) => { await q.locator('#catastrophe').waitFor({ state: 'visible', timeout: 4000 }); await sleep(700); await q.screenshot({ path: `${OUT}/${N}-${LANG}-20-cat-${k}.png` }); })); return; }
   if (name) { await sleep(60); await shot(null, `${name}-turning`); await sleep(620); await shot(null, `${name}-turned`); }
 }
 async function giveClue(x, s, ready) {
@@ -66,12 +68,13 @@ while (Date.now() - t0 < 600000) {
       const talker = acting.find(([x]) => x.q); if (talker) await talker[0].q.req('say', { line: ['trust', 'sure', 'risky', 'this'][turns % 4], tile: best[0][0] }).catch(() => {});
       const thrower = list.find(([x, v]) => x.q && v.players.find(p => p.id === v.you).team !== g.turn); if (thrower) await thrower[0].q.req('throw', { what: ['tomato', 'ha', 'eyes', 'what', 'zzz', 'rose'][turns % 6], tile: best[0][0] }).catch(() => {});
       await sleep(750); if (turns < 3) await shot(null, `09-argue${turns}`);
-      await sleep(rnd(1500, 4000) / SPEED); await turnCard(acting[turns % acting.length][0], best[0][0], g, turns < 4 ? `1${turns}` : null); turns++;
+      const doom = process.env.CAT && turns >= 3 ? list.find(([, v]) => v.game.key)?.[1].game.key.indexOf('cat') : -1;   // CAT=1: someone turns the black cat
+      await sleep(rnd(1500, 4000) / SPEED); await turnCard(acting[turns % acting.length][0], doom >= 0 ? doom : best[0][0], g, turns < 4 ? `1${turns}` : null, doom >= 0); turns++;
     }
   }
   await sleep(150); if (idle > 90000) { console.log('STALL', key); break; }
 }
 const end = await st(host); console.log(N, LANG, 'over', end.game.winner, end.game.reason, 'turns', end.game.turnNo, `${((Date.now() - t0) / 1000).toFixed(0)} s`);
-if (end.game.reason === 'cat') { await sleep(500); await shot(null, '20-cat'); await sleep(2700); } else await sleep(1500);
+if (end.game.reason === 'cat') await sleep(1600); else await sleep(1500);
 await sleep(1100); await shot(null, '21-flock'); await sleep(1200); await shot(null, '22-flock2'); await sleep(4200); await shot(null, '23-result');
 console.log('errors', errors.length, [...new Set(errors)].slice(0, 6)); await b.close(); process.exit(0);
