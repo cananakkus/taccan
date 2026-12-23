@@ -3,7 +3,7 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Murmur: a team word game of one-word clues. Orange against Blue on a 5×5 board; each clue giver gives one word and a number, guessers find their team's cards and avoid the bomb. Solo with bots, rooms with friends, Play parties. Turkish and English.",
+  "description": "Murmur: a team word game of one-word clues. Orange against Blue on a 5×5 board; each clue giver gives one word and a number, guessers find their team's cards and stay off the black cat. 2 to 10 people, bots in empty seats, Play parties. Turkish and English.",
   "engines": {
     "node": ">=22.16"
   },
@@ -19,8 +19,6 @@
     "ws": "^8.22.0"
   },
   "devDependencies": {
-    "@fontsource/barlow-condensed": "^5.2.0",
-    "@fontsource/nunito": "^5.2.0",
     "vite": "^7.3.7"
   }
 }
