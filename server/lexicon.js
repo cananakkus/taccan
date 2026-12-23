@@ -22,7 +22,7 @@ export class Lexicon {
     this.byWord = this.words.map(() => []); // word index -> sayable clues that point at it clearly
     for (const [clue, list] of Object.entries(data.clues)) this.links.set(clue, new Map(list.map(([w, s]) => [w, s / 100])));
     this.say = new Set(data.say.filter(c => !UNSAID[this.lang].includes(c)));
-    for (const clue of this.say) for (const [w, s] of this.links.get(clue) || []) if (s >= 0.5) this.byWord[w].push(clue);
+    for (const clue of this.say) for (const [w, s] of this.links.get(clue) || []) if (s >= 0.4) this.byWord[w].push(clue);
     this.wordIndex = new Map(this.words.map((w, i) => [w, i]));
   }
   strength(clue, word) { return this.links.get(clue)?.get(word) || 0; }
