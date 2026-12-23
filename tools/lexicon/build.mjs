@@ -165,13 +165,14 @@ if (only === 'verify') process.exit(0);
 
 // ---------- 4. assemble ----------
 // Strength 0-100: a verified link weighs the second model twice; an unverified one
-// (a loose link) only ever counts as a risk.
+// (a loose link) only ever counts as a risk. A link that came up only when the model was shown the
+// whole word list, and not when it was asked about the word itself, is worth a little less.
 const clues = {}, say = [];
 for (const clue of new Set([...forward.keys(), ...reverse.keys()])) {
   const f = forward.get(clue) || new Map(), r = reverse.get(clue) || new Map(), out = [];
   for (const wi of new Set([...f.keys(), ...r.keys()])) {
     const m = Math.max(f.get(wi) || 0, r.get(wi) || 0), v = verify.get(`${clue}\t${wi}`);
-    const s = v === undefined ? (m / 3) * 0.5 : (2 * v + m) / 9;
+    const s = v === undefined ? (m / 3) * 0.5 : (2 * v + m) / 9 * (f.has(wi) ? 1 : 0.8);
     if (s >= 0.1) out.push([wi, Math.round(s * 100)]);
   }
   if (!out.length) continue;
