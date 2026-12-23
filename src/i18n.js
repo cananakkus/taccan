@@ -6,6 +6,8 @@ const TR = {
   soloNote: 'Sen ve üç bot', friendsNote: '2–10 kişi, bağlantıyla katılır. Boş yerlere bot oturur.',
   orange: 'Turuncu', blue: 'Mavi', neutral: 'Tarafsız kart', cat: 'Kara kedi', orangeCard: 'Turuncu kart', blueCard: 'Mavi kart',
   giver: 'İpucu veren', guesser: 'Tahminci', you: 'sen', away: 'bağlantı yok', host: 'kurucu', bot: 'bot',
+  coach: 'Basılı tut, kart açılsın.', coachTouch: 'Kısa dokunuş yalnızca işaretler.', coachMouse: 'Tıklamak yalnızca işaretler; işaretli kartı düğmesiyle ya da Enter tuşunu basılı tutarak da açarsın.',
+  planned: 'Önceden gören: {name}', planOpen: '{word} ipucundan {n} kart hâlâ kapalı. Bulursan işaretle, yalnız takımın görür.', planOpen1: '{word} ipucundan bir kart hâlâ kapalı. Bulursan işaretle, yalnız takımın görür.', nextClue: 'Sonraki ipucun', handOver: 'İpucunu {name} versin',
   // the banner
   yourClue: 'İpucu sende', waitClue: '{name} ipucu düşünüyor', notClue: '{team} ipucu bekliyor',
   starts: '{team} başlıyor', saidOwn: 'Bildiniz!', saidOwnOther: '{team} bildi', saidNeutral: 'Tarafsız. Sıra geçti.', saidOther: 'O kart {team} takımınındı!', saidTime: 'Süre doldu', saidPass: '{team} bıraktı', saidCat: 'Kara kedi!',
@@ -18,7 +20,7 @@ const TR = {
   // lines
   line_this: 'Bence bu', line_no: 'Yok, o değil', line_wait: 'Dur dur dur!', line_trust: 'Bana güvenin', line_sure: 'Kesin bu', line_lost: 'Hiç anlamadım', line_risky: 'Riskli…', line_stop: 'Bırakalım',
   // clues so far
-  cluesSoFar: 'Verilen ipuçları', noClues: 'Henüz ipucu yok', noClue: 'ipucu verilmedi', cardsLeft: '{n} kart kaldı', cardLeft: 'Son kart', meant: 'Aklındaki: {words}',
+  cluesSoFar: 'Verilen ipuçları', noClues: 'Henüz ipucu yok', noClue: 'ipucu verilmedi', cardsLeft: '{n} kart kaldı', cardLeft: 'Son kart', cardsNone: 'Hepsi bulundu', meant: 'Aklındaki: {words}',
   // result
   wins: '{team} kazandı', draw: 'Berabere', whyFound: 'Bütün kartlarını buldu', whyGift: 'Son kartını rakibi açtı', whyCat: 'Kara kediyi {team} açtı', whyForfeit: 'Karşı takım ayrıldı', whyAbandoned: 'Oyuncular ayrıldı',
   rematch: 'Rövanş', rematchWait: 'Bekleniyor: {n}/{m}', rotate: 'İpucu veren değişsin', toLobby: 'Takımları değiştir', playAgain: 'Tekrar oyna', nextGive: 'İpucu vereyim', nextGuess: 'Tahmin edeyim', partyNext: 'Birazdan partiye dönülüyor',
@@ -33,7 +35,7 @@ const TR = {
 <li><b>Tek kelime, bir sayı.</b> İpucu veren, takımının kartlarını birleştiren bir kelime ve kaç kart olduğunu söyler: <i>OKYANUS 2</i>. Tahtadaki kelimeler ve onların türevleri olmaz.</li>
 <li><b>Tahmin edin.</b> Karta dokunursan işaretlenir, herkes görür. Basılı tutarsan açılır. En az bir, en çok sayının bir fazlası kadar kart açabilirsiniz.</li>
 <li><b>Sizin kartınızsa</b> devam edersiniz. Tarafsızsa ya da rakibinse sıra geçer. <b>Kara kedi çıkarsa oyunu hemen kaybedersiniz.</b></li></ol>`,
-  keysHelp: 'Klavye: oklar gezer, boşluk işaretler, Enter açar, E bitirir.',
+  keysHelp: 'Klavye: oklar gezer, boşluk işaretler, Enter basılı tutulunca açar, E bitirir.',
   // connection and errors
   connecting: 'Bağlanıyor', reconnecting: 'Yeniden bağlanıyor', slow: 'Bağlantı yavaş', tryAgain: 'Tekrar dene', replaced: 'Oyun başka bir sekmede açıldı',
   ONE_WORD: 'Tek bir kelime yaz, sadece harflerle', COUNT: 'Bir sayı seç', ON_BOARD: 'Bu kelime tahtada var ya da oradaki bir kelimeye çok benziyor', UNKNOWN_WORD: 'Botlar bu kelimeyi bilmiyor, başka bir kelime dene',
@@ -45,6 +47,8 @@ const EN = {
   soloNote: 'You and three bots', friendsNote: '2–10 people join by link. Bots take empty seats.',
   orange: 'Orange', blue: 'Blue', neutral: 'Neutral card', cat: 'The black cat', orangeCard: 'Orange card', blueCard: 'Blue card',
   giver: 'Clue giver', guesser: 'Guesser', you: 'you', away: 'away', host: 'host', bot: 'bot',
+  coach: 'Hold a card to turn it over.', coachTouch: 'A short tap only marks it.', coachMouse: 'A click only marks it; a marked card also turns with its button, or hold Enter.',
+  planned: '{name} saw it coming', planOpen: '{word} still has {n} cards out. Mark your guess: only your team sees it.', planOpen1: '{word} still has a card out. Mark your guess: only your team sees it.', nextClue: 'Your next clue', handOver: '{name} gives the clues',
   yourClue: 'Your clue', waitClue: '{name} is thinking of a clue', notClue: '{team} is waiting for a clue',
   starts: '{team} starts', saidOwn: 'Yes!', saidOwnOther: '{team} got it', saidNeutral: 'Neutral. Turn over.', saidOther: 'That one was {team}’s!', saidTime: 'Out of time', saidPass: '{team} stopped there', saidCat: 'The black cat!',
   holdHint: 'Hold a card to turn it over', holdHintMouse: 'Hold a card to turn it over. A click marks it.', mustPick: 'Turn over at least one card', morePicks: '{n} guesses left', lastPick: 'Last guess', anyPicks: 'As many as you like',
@@ -53,7 +57,7 @@ const EN = {
   cluePlaceholder: 'One word', giveClue: 'Say it', setReady: 'Get it ready', readyLabel: 'Ready: {word} {n}', change: 'Change', clueReady: 'clue ready', unready: '{word}: one of its cards was turned over, so think again',
   unlimited: 'unlimited', say: 'Say something', sayTeam: 'Tell your team', throwHint: 'Tap a card or a player to throw it', throwIt: 'Throw something', send: 'Send', teamOnly: 'team only',
   line_this: 'This one', line_no: 'Not that one', line_wait: 'Wait wait wait!', line_trust: 'Trust me', line_sure: 'It has to be', line_lost: 'I’m lost', line_risky: 'Risky…', line_stop: 'Let’s stop',
-  cluesSoFar: 'Clues so far', noClues: 'No clues yet', noClue: 'no clue given', cardsLeft: '{n} cards left', cardLeft: 'Last card', meant: 'Meant: {words}',
+  cluesSoFar: 'Clues so far', noClues: 'No clues yet', noClue: 'no clue given', cardsLeft: '{n} cards left', cardLeft: 'Last card', cardsNone: 'All found', meant: 'Meant: {words}',
   wins: '{team} wins', draw: 'A draw', whyFound: 'Found all its cards', whyGift: 'The other team turned over its last card', whyCat: '{team} woke the black cat', whyForfeit: 'The other team left', whyAbandoned: 'The players left',
   rematch: 'Rematch', rematchWait: 'Waiting: {n}/{m}', rotate: 'New clue givers', toLobby: 'Change teams', playAgain: 'Play again', nextGive: 'I’ll give clues', nextGuess: 'I’ll guess', partyNext: 'Back to the party in a moment',
   bestClue: 'Best clue: {word} {n}, {name}', trap: 'The card that fooled you: {word}', rounds: 'Rounds won',
@@ -65,7 +69,7 @@ const EN = {
 <li><b>One word, one number.</b> The clue giver says a word that links some of the team’s cards, and how many: <i>OCEAN 2</i>. No words on the board, or forms of them.</li>
 <li><b>Guess.</b> Tap a card to mark it; everyone sees it. Hold it to turn it over. At least one card, at most one more than the number.</li>
 <li><b>Your own card:</b> keep going. A neutral card or the other team’s: your turn ends. <b>The black cat: you lose at once.</b></li></ol>`,
-  keysHelp: 'Keyboard: arrows move, Space marks, Enter turns a card over, E stops.',
+  keysHelp: 'Keyboard: arrows move, Space marks, holding Enter turns a card over, E stops.',
   connecting: 'Connecting', reconnecting: 'Reconnecting', slow: 'The connection is slow', tryAgain: 'Try again', replaced: 'The game is open in another tab',
   ONE_WORD: 'One word, letters only', COUNT: 'Pick a number', ON_BOARD: 'That word is on the board, or too close to one that is', UNKNOWN_WORD: 'The bots don’t know that word, try another',
   ROOM_GONE: 'That room is gone', ROOM_FULL: 'The room is full: 10 people at most', SEAT_EXPIRED: 'Your seat in that game is gone', ACCOUNT: 'That seat belongs to another account', CLIENT_VERSION: 'There is a new version, reload the page', NOT_YOUR_TURN: 'It is not your turn', NOT_NOW: 'Not right now', NOT_HOST: 'Only the host can do that', NOT_GIVER: 'The clue giver says the clue', NOT_GUESSER: 'The guessers turn over the cards', TAKEN: 'That seat is taken', TEAM_FULL: 'That team is full: 5 at most', PICK_FIRST: 'Turn over at least one card first', POKER_FACE: 'The clue giver keeps a straight face', RATE: 'A little slower', TIMEOUT: 'No answer, try again', NO_SEAT: 'The connection dropped', NO_TILE: 'That card is already turned over', PARTY: 'This is a party match', UNKNOWN: 'That didn’t work, try again', STALE: '', voiceUnavailable: 'Voice chat is unavailable right now', voiceFailed: 'Could not open the microphone', VOICE_UNAVAILABLE: 'Voice chat is unavailable', VOICE_FULL: 'Voice chat is full', MIC_DENIED: 'The microphone is blocked',

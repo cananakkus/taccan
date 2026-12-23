@@ -8,7 +8,26 @@ const centre = el => { const b = el.getBoundingClientRect(); return { x: b.left 
 const make = (cls, html = '') => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; air.append(d); return d; };
 const later = (el, ms) => { setTimeout(() => el.classList.add('bye'), ms); setTimeout(() => el.remove(), ms + 450); };
 
-// A teammate's finger: their bird hovering by the card they are looking at.
+// Whatever lands on the table keeps off the words still in play, the clue and the scores.
+const box = (el, pad = 3) => { const b = el.getBoundingClientRect(); return { l: b.left - pad, t: b.top - pad, r: b.right + pad, b: b.bottom + pad }; };
+// A word counts where it rests, not where a lifted card has it for the moment.
+const atRest = card => { const c = card.getBoundingClientRect(), w = card.querySelector('.front .w'), W = w.offsetWidth * (Number(card.style.getPropertyValue('--sx')) || 1), H = w.offsetHeight, y = c.top + w.offsetTop + (c.height - card.offsetHeight) / 2, x = c.left + c.width / 2; return { l: x - W / 2 - 4, t: y - H / 2 - 5, r: x + W / 2 + 4, b: y + H / 2 + 2 }; };
+const inPlay = () => [...[...document.querySelectorAll('#board .card:not(.shown)')].map(atRest), ...[...document.querySelectorAll('#banner .word, #banner .num, #banner .say, #banner .flag, .score b, #clueForm, #turnOver, #endTurn, #coach')].map(el => box(el)).filter(b => b.r - b.l > 7)];
+const clear = (list, l, t, r, b) => !list.some(o => o.l < r && o.r > l && o.t < b && o.b > t);
+// The free place for a w by h box nearest to a point; `tail` is what sticks out towards it.
+function nearest(w, h, at, avoid, tail = 0) {
+  let best = null;
+  for (let y = 4; y <= innerHeight - h - 4; y += 3) {
+    const above = y + h / 2 < at.y, dy = Math.abs(y + h / 2 - at.y) * 1.2; if (best && dy >= best.d) continue;
+    for (let x = 4; x <= innerWidth - w - 4; x += 6) {
+      const d = dy + Math.max(0, Math.abs(x + w / 2 - at.x) - w * 0.3);
+      if ((!best || d < best.d) && clear(avoid, x, above ? y : y - tail, x + w, above ? y + h + tail : y + h)) best = { x, y, d, above };
+    }
+  }
+  return best;
+}
+
+// A teammate's finger: their bird hovering at the foot of the card they are looking at.
 const flyers = new Map();
 export function hover(id, card, html) {
   let f = flyers.get(id);
@@ -16,36 +35,69 @@ export function hover(id, card, html) {
   if (!f) { f = { el: make('flyer', html), html }; flyers.set(id, f); }
   if (f.html !== html) { f.el.innerHTML = html; f.html = html; }
   const c = centre(card), slot = ([...flyers.keys()].indexOf(id) % 4) / 3;
-  f.el.style.opacity = 1; f.el.style.transform = `translate(${c.l + c.w * (0.2 + 0.6 * slot)}px, ${c.t + c.h * 0.95}px)`;
+  if (f.at !== card) { f.at = card; f.el.classList.remove('hop'); void f.el.offsetWidth; f.el.classList.add('hop'); }
+  f.el.style.opacity = 1; f.el.style.transform = `translate(${c.l + c.w * (0.2 + 0.6 * slot)}px, ${c.t + c.h + 4}px)`;
   clearTimeout(f.timer); f.timer = setTimeout(() => { f.el.style.opacity = 0; }, 3500);
 }
 export function clearFlyers() { for (const f of flyers.values()) { clearTimeout(f.timer); f.el.remove(); } flyers.clear(); }
 
-// A line said by a player, over the card it is about or over the player. One at a time each.
+// A line said by a player, by the card it is about or by the player. One at a time each.
 const speaking = new Map();
 export function speech(id, anchor, text, team) {
   speaking.get(id)?.remove();
-  const el = make(`speech${team ? ' team' : ''}`); el.textContent = text; speaking.set(id, el);
-  const a = centre(anchor), w = el.offsetWidth, h = el.offsetHeight;
-  let x = Math.min(innerWidth - w - 6, Math.max(6, a.x - 24)), y = a.t - h - 12;
-  // Over the top row it would cover the clue, so there it hangs below the card.
-  const under = y < 4 || (anchor.classList.contains('card') && y < $('board').getBoundingClientRect().top - 12); if (under) { y = a.t + a.h * 0.8; el.classList.add('under'); }
-  // Two lines over the same card stack up instead of covering each other.
-  for (const other of speaking.values()) { if (other === el || !other.isConnected) continue; const o = other.getBoundingClientRect(); if (Math.abs(o.top - y) < h && o.left < x + w && x < o.right) y = under ? o.bottom + 6 : o.top - h - 6; }
-  el.style.left = `${x}px`; el.style.top = `${Math.max(4, y)}px`; el.style.setProperty('--tail', `${Math.min(w - 26, Math.max(10, a.x - x - 6))}px`);
-  later(el, 2400 + text.length * 45);
+  const el = make(`speech${team ? ' team' : ''}`); el.textContent = text; speaking.set(id, el); el.anchor = anchor;
+  if (settle(el)) later(el, 2400 + text.length * 45);
+}
+// The cards moved under what was said (another screen size, a taller dock): find each remark a new place.
+export function resettle() { for (const el of speaking.values()) if (el.isConnected) settle(el); for (const s of air.querySelectorAll('.shot.hit')) s.remove(); }
+function settle(el) {
+  const at = centre(el.anchor), avoid = inPlay(); let best = null; el.style.left = el.style.top = '0px';
+  for (const other of speaking.values()) if (other !== el && other.isConnected) avoid.push({ l: parseFloat(other.style.left) - 3, t: parseFloat(other.style.top) - 3, r: parseFloat(other.style.left) + other.offsetWidth + 3, b: parseFloat(other.style.top) + other.offsetHeight + 3 });
+  // Broad and low fits between two rows of words where a square bubble would not.
+  for (const [wide, small] of [[210, 0], [300, 0], [210, 1], [340, 1]]) {
+    el.classList.toggle('small', Boolean(small)); el.style.maxWidth = `${Math.min(wide, innerWidth - 12)}px`;
+    const w = el.offsetWidth, h = el.offsetHeight, spot = nearest(w, h, at, avoid, 8);
+    if (spot && (!best || spot.d + small * 14 < best.d)) best = { ...spot, d: spot.d + small * 14, w, wide, small };
+  }
+  if (!best) { el.remove(); return false; }
+  el.classList.toggle('small', Boolean(best.small)); el.style.maxWidth = `${Math.min(best.wide, innerWidth - 12)}px`;
+  el.classList.toggle('under', !best.above); el.classList.toggle('far', best.d > 150);
+  el.style.left = `${best.x}px`; el.style.top = `${best.y}px`; el.style.setProperty('--tail', `${Math.min(best.w - 26, Math.max(10, at.x - best.x - 6))}px`);
+  return true;
 }
 
 // A thing thrown from a player at a card, a player or the clue: it flies in an arc, lands and stays a moment.
 export function toss(what, from, to, onHit) {
   if (air.querySelectorAll('.shot').length > 14) return;
-  const a = centre(from), b = centre(to), el = make('shot', STICKER[what]);
-  // On a card it lands off the word, near a corner.
-  const x = b.x + (Math.random() - 0.5) * b.w * 0.7, y = b.h > 60 ? (Math.random() < 0.5 ? b.t + b.h * 0.2 : b.t + b.h * 0.84) : b.y;
-  const spin = (Math.random() - 0.5) * 60, up = Math.max(90, Math.abs(b.x - a.x) * 0.25), T = reduced.matches ? 1 : 520;
-  el.animate([0, .25, .5, .75, 1].map(k => ({ transform: `translate(${a.x + (x - a.x) * k}px, ${a.y + (y - a.y) * k - up * 4 * k * (1 - k)}px) rotate(${360 * (k - 1) + spin}deg) scale(${1 + k * (1 - k) * 2.4})` })), { duration: T, easing: 'linear' });
+  const a = centre(from), b = centre(to), el = make('shot', STICKER[what]), avoid = inPlay();
+  // It lands off the word: anywhere free on the card, smaller if there is little room.
+  let x = b.x, y = b.y, size = 46;
+  if (!to.classList.contains('who')) {
+    let spot = null;
+    for (const s of [46, 38, 30, 24, 18]) {
+      for (let n = 0; n < 60 && !spot; n++) { const px = b.l + Math.random() * b.w, py = b.t + Math.random() * b.h, r = s * 0.6; if (px - r > 2 && px + r < innerWidth - 2 && clear(avoid, px - r, py - r, px + r, py + r)) spot = [px, py]; }
+      if (spot) { size = s; break; }
+    }
+    if (spot) [x, y] = spot; else { size = 16; y = b.t + b.h + 4; }
+  }
+  el.style.setProperty('--s', `${size}px`);
+  const spin = (Math.random() - 0.5) * 24, up = Math.max(90, Math.abs(b.x - a.x) * 0.25), T = reduced.matches ? 1 : 520;
+  el.animate([0, .25, .5, .75, 1].map(k => ({ transform: `translate(${a.x + (x - a.x) * k}px, ${a.y + (y - a.y) * k - up * 4 * k * (1 - k)}px) rotate(${360 * (k - 1) + spin}deg)` })), { duration: T, easing: 'linear' });
   el.style.transform = `translate(${x}px, ${y}px) rotate(${spin}deg)`;
-  setTimeout(() => { if (what === 'tomato') el.innerHTML = STICKER.splat; el.classList.add('hit'); to.classList.remove('nudge'); void to.offsetWidth; to.classList.add('nudge'); onHit?.(); later(el, 1700); }, T);
+  setTimeout(() => { if (what === 'tomato') el.innerHTML = STICKER.splat; el.classList.add('hit'); to.classList.remove('nudge'); void to.offsetWidth; to.classList.add('nudge'); onHit?.(); later(el, 1700); }, T + 30);
+}
+
+// A card that is lifted rises: what lies in its way goes.
+export function makeRoom(card) {
+  const w = box(card.querySelector('.front .w'), 6); w.t -= 16;
+  for (const el of air.querySelectorAll('.speech, .shot')) { const r = el.getBoundingClientRect(); if (r.left < w.r && r.right > w.l && r.top < w.b && r.bottom > w.t) el.remove(); }
+}
+
+// Rays burst from behind a turned card, under every other card, in the colour of what it was.
+export function rays(card, kind) {
+  if (reduced.matches) return;
+  const c = centre(card), el = document.createElement('div'); el.className = `rays ${kind}`; el.style.left = `${c.x}px`; el.style.top = `${c.y}px`;
+  document.querySelector('.table').append(el); setTimeout(() => el.remove(), 1250);
 }
 
 // A turned card's portrait flies to its team's tray.

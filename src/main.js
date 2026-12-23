@@ -1,12 +1,12 @@
 import './styles.css';
 import './voice-duck.js';
-import { PROTOCOL_VERSION, TEAMS, TIMERS, SKILLS, COUNTS, UNLIMITED, COLORS, STICKERS, LINES, MAX_TEAM, cleanName, cleanColor, cleanSettings, cleanLang, DEFAULT_SETTINGS, other } from './rules.js';
+import { PROTOCOL_VERSION, TEAMS, TIMERS, clockOf, SKILLS, COUNTS, UNLIMITED, COLORS, STICKERS, LINES, MAX_TEAM, cleanName, cleanColor, cleanSettings, cleanLang, DEFAULT_SETTINGS, other } from './rules.js';
 import { translator } from './i18n.js';
 import { fold, clash, isWord } from './words.js';
 import { Sound, pitchOf } from './sound.js';
 import { Voice } from './voice.js';
 import { bird, ICON, KEY, STICKER, portrait } from './art.js';
-import { hover, clearFlyers, speech, toss, toTray, ring, flock } from './fx.js';
+import { hover, clearFlyers, speech, toss, rays, makeRoom, resettle, toTray, ring, flock } from './fx.js';
 import { openGameSocket, preopenGameSocket, probeRoutes } from './net-route.js';
 import { watchSocket } from './net-watchdog.js';
 import { partySeat, partyIdentity } from './party-client.js';
@@ -144,9 +144,9 @@ addEventListener('load', () => setTimeout(loadAccount, 0));
 
 // ---------- Receiving state ----------
 // After a card turns, the table waits a moment before it changes hands: `held` is what the banner
-// says meanwhile, and `shown` the turn that is still on the table.
+// says meanwhile, beside the clue that is still being played.
 let held = null, heldTimer = null;
-function hold(text, kind, ms, turn) { held = { text, kind, turn }; clearTimeout(heldTimer); heldTimer = setTimeout(() => { held = null; if (view) paint(); }, ms); }
+function hold(text, kind, ms, turn, clue = null, note = '') { held = { text, kind, turn, clue, note, until: performance.now() + ms }; clearTimeout(heldTimer); heldTimer = setTimeout(() => { held = null; if (view) paint(); }, ms); }
 function receive(next) {
   const prev = view;
   view = next; me = next.players.find(p => p.id === next.you) || null;
@@ -156,7 +156,7 @@ function receive(next) {
   if (prev?.game && g && prev.room.round === next.room.round) changes(prev, next);
   else if (g) {
     clearTimeout(heldTimer); held = null; markWant.clear(); sent = null; dropCard(); clearFlyers(); draft.clear(); lit = null; loadArt(g);
-    if (next.room.phase === 'playing' && g.log.length === 0) { dealing = true; setTimeout(() => { dealing = false; $('board').classList.remove('deal'); }, 1200); sound.play('flip', { gain: 0.6 }); hold(t('starts', { team: t(g.first) }), `${g.first}-card`, 1900, g.first); }
+    if (next.room.phase === 'playing' && g.log.length === 0) { dealing = true; setTimeout(() => { dealing = false; $('board').classList.remove('deal'); }, 1200); sound.play('flip', { gain: 0.6 }); hold(t('starts', { team: t(g.first) }), `${g.first}-card`, 1500, g.first); }
   }
   for (const [tile, on] of markWant) if (serverMarked(tile) === on) markWant.delete(tile);
   clockAt = g?.remaining !== null && g?.remaining !== undefined ? { end: performance.now() + g.remaining, total: g.span || g.remaining } : null;
@@ -166,21 +166,24 @@ function changes(a, b) {
   const ga = a.game, gb = b.game, turned = gb.revealed.map((r, i) => (r && !ga.revealed[i] ? i : -1)).filter(i => i >= 0);
   // Others' marks chirp, each bird at its own pitch.
   for (const [tile, ids] of Object.entries(b.marks)) for (const id of ids) if (id !== b.you && !a.marks[tile]?.includes(id)) { hover(id, null); sound.play('chirp', { rate: pitchOf(COLORS.indexOf(playerById(id)?.color)), gain: 0.8, pan: panOf(tile) }); }
+  const said = ga.clue && { ...ga.clue, picks: ga.picks + turned.length, total: ga.guessesLeft === null ? 0 : ga.guessesLeft + ga.picks }, note = turned.length ? planNote(gb, turned[0]) : '';
   if (turned.length) turned.forEach((i, n) => setTimeout(() => turnFx(i, gb, b), n * 160));
   if (ga.turnNo !== gb.turnNo || gb.phase === 'over') { clearFlyers(); dropCard(); markWant.clear(); sent = null; }
   if (ga.phase !== 'over' && gb.phase === 'over') {
     const cat = gb.reason === 'cat';
-    hold(cat ? t('saidCat') : verdict(gb, turned[0], b)[0], cat ? 'cat-card' : `${gb.winner || 'neutral'}-card`, cat ? 3100 : 1500, ga.turn);
+    hold(cat ? t('saidCat') : verdict(gb, turned[0], b)[0], cat ? 'cat-card' : `${gb.winner || 'neutral'}-card`, cat ? 3100 : 1500, ga.turn, said, note);
     if (cat) setTimeout(catFx, 640);
     setTimeout(() => finishFx(b), cat ? 3200 : 1300);
   } else if (ga.turnNo !== gb.turnNo) {
     const why = gb.log.at(-1)?.turnNo === ga.turnNo ? gb.log.at(-1).end : gb.log.findLast?.(e => e.turnNo === ga.turnNo)?.end;
     const [text, kind] = turned.length ? verdict(gb, turned[0], b) : [why === 'time' ? t('saidTime') : t('saidPass', { team: t(ga.turn) }), ''];
-    hold(text, kind, turned.length ? 1700 : 1000, ga.turn);
-    setTimeout(() => { sound.play(myMove(view) || me?.team === view?.game?.turn ? 'turn' : 'pass'); }, turned.length ? 1650 : 900);
-  } else if (turned.length) hold(...verdict(gb, turned[0], b), 1000, ga.turn);
-  if (gb.clue && (!ga.clue || ga.turnNo !== gb.turnNo)) sound.play('clue');
-  if (gb.phase === 'guess' && gb.picks > ga.picks && TIMERS[gb.timer]?.bonus && ga.turnNo === gb.turnNo) bonusAt = performance.now();
+    hold(text, kind, turned.length ? 1350 : 800, ga.turn, said);
+    setTimeout(() => { sound.play(myMove(view) || me?.team === view?.game?.turn ? 'turn' : 'pass'); }, turned.length ? 1300 : 750);
+  } else if (turned.length) hold(...verdict(gb, turned[0], b), note ? 1250 : 850, ga.turn, said, note);
+  if (gb.clue && (!ga.clue || ga.turnNo !== gb.turnNo)) setTimeout(() => sound.play('clue'), Math.max(0, (held?.until || 0) - performance.now()));
+  // The resting clue giver is told when it is time to have the next clue ready.
+  if (gb.clue && !ga.clue && me?.role === 'giver' && gb.turn !== me.team && !b.ready?.mine && !$('clueInput').value) { const f = $('clueForm'); f.classList.remove('call'); void f.offsetWidth; f.classList.add('call'); sound.play('chirp', { gain: 0.7 }); }
+  if (gb.phase === 'guess' && gb.picks > ga.picks && gb.clock?.bonus && ga.turnNo === gb.turnNo) bonusAt = performance.now();
 }
 function verdict(g, i, s) {
   const r = g.revealed[i]; if (!r) return [t('saidTime'), ''];
@@ -188,6 +191,10 @@ function verdict(g, i, s) {
   if (r.kind === r.team) return [r.team === s.players.find(p => p.id === s.you)?.team ? t('saidOwn') : t('saidOwnOther', { team: t(r.team) }), kind];
   return [r.kind === 'neutral' ? t('saidNeutral') : r.kind === 'cat' ? t('saidCat') : t('saidOther', { team: t(r.kind) }), kind];
 }
+// A right card that somebody had marked while the others played: that is said, with their name.
+function planNote(g, i) { const r = g.revealed[i], names = (r?.planned || []).map(id => playerById(id)?.name).filter(Boolean); return names.length ? t('planned', { name: names.slice(0, 2).join(', ') }) : ''; }
+// The own team's last clue that still has cards out: what a resting guesser can look for.
+function openClue(g, team) { const e = g.log.findLast?.(x => x.team === team && x.word && typeof x.count === 'number' && x.turnNo !== g.turnNo && x.picks.filter(i => g.revealed[i]?.kind === team).length < x.count); return e && { word: e.word, n: e.count - e.picks.filter(i => g.revealed[i]?.kind === team).length }; }
 const myMove = s => { const p = s?.players.find(q => q.id === s.you), g = s?.game; return Boolean(p && g && g.phase !== 'over' && g.turn === p.team && ((g.phase === 'clue' && p.role === 'giver') || (g.phase === 'guess' && p.role === 'guesser'))); };
 const guessing = () => myMove(view) && view.game.phase === 'guess';
 const planning = () => Boolean(me && view?.game && view.room.phase === 'playing' && me.role === 'guesser' && !guessing());
@@ -261,9 +268,10 @@ function paintSides() {
     const side = team === 'orange' ? $('sideOrange') : $('sideBlue'), score = side.querySelector('.score');
     const got = order.filter(i => g.revealed[i]?.kind === team && !trayHold.has(i));
     const n = g.total[team] - got.length;
-    if (html(score, `<b>${n}</b><span class="name">${esc(t(team))}</span><small>${esc(t(n === 1 ? 'cardLeft' : 'cardsLeft', { n }))}</small><span class="tray">${Array.from({ length: g.total[team] }, (_, k) => (got[k] !== undefined ? `<i class="on" style="background-image:url(${list[got[k]]})"></i>` : '<i></i>')).join('')}</span>`)) { score.classList.remove('bump'); if (order.length) { void score.offsetWidth; score.classList.add('bump'); } }
+    if (html(score, `<b>${n}</b><span class="name">${esc(t(team))}</span><small>${esc(t(n === 0 ? 'cardsNone' : n === 1 ? 'cardLeft' : 'cardsLeft', { n }))}</small><span class="tray">${Array.from({ length: g.total[team] }, (_, k) => (got[k] !== undefined ? `<i class="on" style="background-image:url(${list[got[k]]})"></i>` : '<i></i>')).join('')}</span>`)) { score.classList.remove('bump'); if (order.length) { void score.offsetWidth; score.classList.add('bump'); } }
     score.setAttribute('aria-label', `${t(team)}: ${t('cardsLeft', { n })}`);
-    html(side.querySelector('.folk'), folk(team).map(p => who(p, g)).join(''));
+    const people = folk(team), box = side.querySelector('.folk'); box.classList.toggle('full', people.length > 3);
+    if (html(box, people.map(p => who(p, g)).join(''))) fitNames(box);
     html(side.querySelector('.clues'), cluesHtml(team));
     // The last bird the team found keeps it company.
     const pet = side.querySelector('.mascot'), face = got.length ? list[got.at(-1)] : portrait(team, view.room.round * 2 + 7);
@@ -271,6 +279,8 @@ function paintSides() {
   }
   if (!$('cluesSheet').hidden) paintClues();
 }
+// A long name is set a little smaller before it is cut.
+function fitNames(box) { for (const el of box.querySelectorAll('.who > span')) { el.style.fontSize = ''; if (!el.clientWidth) continue; let size = parseFloat(getComputedStyle(el).fontSize); while (el.scrollWidth > el.clientWidth && size > 10.5) { size -= 0.5; el.style.fontSize = `${size}px`; } } }
 const folk = team => view.players.filter(p => p.team === team).sort((a, b) => (b.role === 'giver') - (a.role === 'giver'));
 function who(p, g) {
   const acting = g && g.phase !== 'over' && !held && g.turn === p.team && p.role === (g.phase === 'clue' ? 'giver' : 'guesser');
@@ -305,7 +315,11 @@ let clockAt = null, bonusAt = 0, lastSecond = -1, bannerKey = '';
 function paintBanner() {
   const g = view.game, el = $('banner'), turn = held?.turn || g.turn; let body = '', cls = 'banner', key = '';
   const giver = view.players.find(p => p.team === g.turn && p.role === 'giver');
-  if (held) { cls += ` verdict ${held.kind}`; body = `<span class="say">${esc(held.text)}</span>`; key = `h${held.text}${g.picks}`; }
+  if (held?.clue) {
+    // The clue stays readable the whole turn; what the card was lands beside it.
+    cls += ` talks ${turn}`; key = `v${held.text}${g.turnNo}.${g.picks}`;
+    body = `${said(held.clue, held.clue.picks, held.clue.total)}<span class="flag ${held.kind}"><b>${esc(held.text)}</b>${held.note ? `<small>${esc(held.note)}</small>` : ''}</span>`;
+  } else if (held) { cls += ` verdict ${held.kind}`; body = `<span class="say">${esc(held.text)}</span>`; key = `h${held.text}${g.picks}`; }
   else if (g.phase === 'over') {
     cls += ` ${g.winner || 'neutral'}-card verdict`; key = 'over';
     const why = { found: 'whyFound', gift: 'whyGift', cat: 'whyCat', forfeit: 'whyForfeit', abandoned: 'whyAbandoned' }[g.reason];
@@ -315,14 +329,17 @@ function paintBanner() {
     const text = mine ? t('yourClue') : giver ? t('waitClue', { name: giver.name }) : t('notClue', { team: t(g.turn) });
     body = `${giver ? bird(giver, lang) : ''}<span class="say${mine ? '' : ' dots'}">${esc(text)}</span>`;
   } else {
-    const by = playerById(g.clue.by) || giver; key = `g${g.turnNo}`; cls += ` talks ${turn}`;
-    const total = g.guessesLeft === null ? 0 : g.guessesLeft + g.picks;
-    body = `${by ? bird(by, lang) : ''}<span class="word" style="--l:${[...g.clue.word].length}">${esc(g.clue.word)}</span><span class="num">${countText(g.clue.count)}</span><span class="left" title="${esc(g.guessesLeft === null ? t('anyPicks') : t('morePicks', { n: g.guessesLeft }))}">${Array.from({ length: Math.min(total, 10) }, (_, i) => `<i class="${i < g.picks ? 'used' : ''}${i === total - 1 ? ' extra' : ''}"></i>`).join('')}</span>`;
+    key = `g${g.turnNo}`; cls += ` talks ${turn}`;
+    body = said(g.clue, g.picks, g.guessesLeft === null ? 0 : g.guessesLeft + g.picks);
   }
   if (clockAt && g.phase !== 'over' && !held) body += `<span class="clock" id="clock"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="15.915"/><circle class="run" cx="20" cy="20" r="15.915"/></svg><b></b></span>`;
-  if (key !== bannerKey) { bannerKey = key; cls += key[0] === 'g' ? ' fresh' : ''; el.__cls = key[0] === 'g' ? ' fresh' : ''; } else cls += el.__cls || '';
+  if (key !== bannerKey) { const bannerWas = bannerKey === '' || key.slice(1) !== `${g.turnNo}` ? '' : bannerKey.startsWith('v') && g.picks > 0 ? 'v' : ''; bannerKey = key; cls += key[0] === 'g' && !bannerWas.startsWith('v') ? ' fresh' : ''; el.__cls = ''; } else cls += el.__cls || '';
   if (el.className !== cls) el.className = cls;
   html(el, body); tickClock(); fitBanner();
+}
+function said(clue, picks, total) {
+  const by = playerById(clue.by);
+  return `${by ? bird(by, lang) : ''}<span class="word">${esc(clue.word)}</span><span class="num">${countText(clue.count)}</span><span class="left" title="${esc(total ? t('morePicks', { n: total - picks }) : t('anyPicks'))}">${Array.from({ length: Math.min(total, 10) }, (_, i) => `<i class="${i < picks ? 'used' : ''}${i === total - 1 ? ' extra' : ''}"></i>`).join('')}</span>`;
 }
 // A long clue on a narrow screen shrinks to fit.
 function fitBanner() { const w = $('banner').querySelector('.word'); if (!w) return; w.style.fontSize = ''; const box = $('banner'), over = box.scrollWidth - box.clientWidth; if (over > 0) { const size = parseFloat(getComputedStyle(w).fontSize), have = w.offsetWidth; w.style.fontSize = `${Math.max(15, Math.floor(size * (have - over - 4) / have))}px`; } }
@@ -332,7 +349,7 @@ function tickClock() {
   el.querySelector('.run').style.strokeDashoffset = String(100 * (1 - Math.min(1, left / Math.max(1, clockAt.total))));
   el.querySelector('b').textContent = secs;
   el.classList.toggle('low', secs <= 10);
-  if (bonusAt) { const plus = document.createElement('em'); plus.textContent = `+${TIMERS[view.game.timer].bonus}`; el.append(plus); bonusAt = 0; }
+  if (bonusAt) { const plus = document.createElement('em'); plus.textContent = `+${view.game.clock.bonus}`; el.append(plus); bonusAt = 0; }
   if (secs !== lastSecond) { lastSecond = secs; if (secs <= 5 && secs > 0 && me && view.game.turn === me.team) sound.play('tick', { rate: secs <= 3 ? 1.25 : 1 }); }
 }
 setInterval(tickClock, 200);
@@ -364,34 +381,37 @@ function paintBoard() {
     for (const kind of ['orange', 'blue', 'neutral', 'cat']) card.classList.toggle(`k-${kind}`, k === kind);
     if (card.__kind !== (k || '')) { card.__kind = k || ''; card.querySelector('.key').innerHTML = k ? KEY[k] : ''; }
     const kind = r?.kind || ''; if (card.__back !== kind) { card.__back = kind; const back = card.querySelector('.back'); back.className = `face back ${kind}`; if (kind) back.firstChild.style.backgroundImage = `url(${art[i]})`; }
-    const perch = card.querySelector('.perch'); html(perch, ids.map(playerById).filter(Boolean).map(p => bird(p, lang)).join('')); perch.classList.toggle('many', ids.length > 3);
+    const perch = card.querySelector('.perch'); if (html(perch, ids.map(playerById).filter(Boolean).map(p => bird(p, lang)).join(''))) { const was = perch.__ids || []; [...perch.children].forEach((el, n) => { if (!was.includes(ids[n])) el.classList.add('new'); }); perch.__ids = ids; } perch.classList.toggle('many', ids.length > 3);
     card.setAttribute('aria-label', `${g.words[i]}${r ? `, ${t(r.kind === 'orange' ? 'orangeCard' : r.kind === 'blue' ? 'blueCard' : r.kind)}` : k ? `, ${t(k === 'orange' ? 'orangeCard' : k === 'blue' ? 'blueCard' : k)}` : ''}${ids.length ? `. ${ids.map(id => playerById(id)?.name).join(', ')}` : ''}`);
   });
 }
-// One size for every word on the board, as large as the cards allow; only a very long word goes below it.
-const ruler = document.createElement('canvas').getContext('2d');
+// Words are as tall as the cards allow; a long word is drawn narrower, like a condensed poster
+// letter, and then smaller, but never less than two thirds of the shortest one's height. `side` is the clear air left and right.
+const ruler = document.createElement('canvas').getContext('2d'), NARROW = 0.56;
 function fitWords() {
   const g = view?.game, first = cards()[0]; if (!g || !first) return;
-  const w = first.clientWidth - 14, h = first.clientHeight; if (w <= 0) return;
+  const W = first.offsetWidth, h = first.offsetHeight, side = Math.max(8.5, W * 0.085), w = W - 2 * side; if (w <= 0) return;
   ruler.font = '400 100px "Murmur Poster"';
-  const widths = g.words.map(x => ruler.measureText(x).width / 100 + x.length * 0.015), sorted = [...widths].sort((a, b) => b - a);
-  const common = Math.min(h * 0.42, w / sorted[3], 46);
-  [...cards()].forEach((card, i) => card.style.setProperty('--fs', Math.max(9, Math.min(common, w / widths[i])).toFixed(1)));
+  const widths = g.words.map(x => ruler.measureText(x).width / 100 + [...x].length * 0.015), least = w / (Math.max(...widths) * NARROW);
+  const tall = Math.min(h * 0.44, least * 1.5, 58);
+  [...cards()].forEach((card, i) => { const fs = Math.min(tall, w / (widths[i] * NARROW)); card.style.setProperty('--fs', fs.toFixed(1)); card.style.setProperty('--sx', Math.min(1, w / (widths[i] * fs)).toFixed(3)); });
 }
-addEventListener('resize', () => { fitWords(); if (view?.game && screen() === 'game') fitBanner(); });
-new ResizeObserver(fitWords).observe($('board'));
+addEventListener('resize', () => { fitWords(); fitFolk(); if (view?.game && screen() === 'game') fitBanner(); });
+const fitFolk = () => { for (const f of document.querySelectorAll('.game .folk')) fitNames(f); };
+new ResizeObserver(() => { fitWords(); fitFolk(); resettle(); }).observe($('board')); document.fonts?.ready.then(fitFolk); document.fonts?.addEventListener?.('loadingdone', fitFolk);
 document.fonts?.load?.('20px "Murmur Poster"', 'AĞİ').then(() => { fitWords(); if (view?.game) fitBanner(); });
 
-const HOLD = 750, HOLD_ALONE = 1250;   // longer when teammates have marked other cards and nobody marked this one
+// A marked card turns soonest; one nobody marked takes longer, and longest when teammates marked others.
+const HOLD = 700, HOLD_BARE = 950, HOLD_ALONE = 1300, HOLD_BUTTON = 1100;
 function holdTime(i) {
   const marks = view.marks, mates = view.players.filter(p => p.team === me.team && p.role === 'guesser' && p.id !== me.id).map(p => p.id);
   const elsewhere = Object.entries(marks).some(([k, ids]) => Number(k) !== i && ids.some(id => mates.includes(id))), here = (marks[i] || []).some(id => mates.includes(id));
-  return elsewhere && !here ? HOLD_ALONE : HOLD;
+  return here || isMarked(i) && !elsewhere ? HOLD : elsewhere ? HOLD_ALONE : HOLD_BARE;
 }
 function liftCard(i, auto = false) {
   if (!guessing() || held || view.game.revealed[i] || sent !== null || held1) return;
-  const ms = holdTime(i); held1 = { i, auto, timer: setTimeout(() => turnOver(i), ms) };
-  lifts.set(me.id, i); cards()[i].style.setProperty('--ms', `${ms}ms`); send('lift', { tile: i, ms }); sound.play('lift', { pan: panOf(i) });
+  const ms = auto ? HOLD_BUTTON : holdTime(i); held1 = { i, auto, timer: setTimeout(() => turnOver(i), ms) };
+  lifts.set(me.id, i); cards()[i].style.setProperty('--ms', `${ms}ms`); makeRoom(cards()[i]); send('lift', { tile: i, ms }); sound.play('lift', { pan: panOf(i) });
   try { navigator.vibrate?.(12); } catch {}
   paintBoard(); paintDock();
 }
@@ -399,7 +419,7 @@ function dropCard(tell = false) { if (!held1) return; clearTimeout(held1.timer);
 function turnOver(i) {
   held1 = null; const g = view?.game; if (!g || !guessing() || g.revealed[i]) { if (me) lifts.delete(me.id); return; }
   sent = i; paintBoard();
-  request('pick', { tile: i, turn: g.turnNo }).catch(error => { sent = null; if (me) lifts.delete(me.id); if (view?.game) paint(); complain(error); });
+  request('pick', { tile: i, turn: g.turnNo }).then(() => { if (!learned) { learned = true; store.set('held', true); } }).catch(error => { sent = null; if (me) lifts.delete(me.id); if (view?.game) paint(); complain(error); });
 }
 function mark(i) {
   const g = view?.game; if (!g || g.revealed[i] || sent !== null) return;
@@ -409,14 +429,16 @@ function mark(i) {
   paintBoard(); paintDock();
   request('mark', { tile: i, on }).catch(error => { markWant.delete(i); if (view?.game) paint(); complain(error); });
 }
-let lastMark = null, press = null;
+let lastMark = null, press = null, learned = store.get('held', false);
 $('board').addEventListener('pointerdown', e => {
-  const card = e.target.closest('.card'); if (!card || e.button > 0) return; sound.unlock();
+  // A second finger on the table is a hand resting there, not a choice.
+  if (press) { cancelPress(); return; }
+  const card = e.target.closest('.card'); if (!card || e.button > 0 || !e.isPrimary) return; sound.unlock();
   const i = Number(card.dataset.i); press = { i, x: e.clientX, y: e.clientY, timer: null };
   focusTile = i; look(i);
   if (!armed && guessing() && !view.game.revealed[i]) press.timer = setTimeout(() => { if (press) { press.lifting = true; liftCard(i); } }, 190);
 });
-addEventListener('pointermove', e => { if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 26) cancelPress(); });
+addEventListener('pointermove', e => { if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > (press.lifting ? 26 : 12)) cancelPress(); });
 const cancelPress = () => { if (!press) return; clearTimeout(press.timer); if (press.lifting) dropCard(true); press = null; };
 addEventListener('pointercancel', cancelPress); addEventListener('blur', cancelPress);
 addEventListener('pointerup', e => {
@@ -447,7 +469,7 @@ function onLook({ from, tile }) {
 }
 function onLift({ from, tile, ms }) {
   if (!view?.game) return;
-  if (tile === null) lifts.delete(from); else { lifts.set(from, tile); hover(from, null); cards()[tile]?.style.setProperty('--ms', `${ms}ms`); sound.play('lift', { pan: panOf(tile), gain: 0.9 }); setTimeout(() => { if (lifts.get(from) === tile && !view?.game?.revealed[tile]) { lifts.delete(from); if (view?.game) paintBoard(); } }, ms + 2600); }
+  if (tile === null) lifts.delete(from); else { lifts.set(from, tile); hover(from, null); cards()[tile]?.style.setProperty('--ms', `${ms}ms`); if (cards()[tile]) makeRoom(cards()[tile]); sound.play('lift', { pan: panOf(tile), gain: 0.9 }); setTimeout(() => { if (lifts.get(from) === tile && !view?.game?.revealed[tile]) { lifts.delete(from); if (view?.game) paintBoard(); } }, ms + 2600); }
   paintBoard();
 }
 // A card turns: the flip, the sound of what it was, and its portrait on the way to its team's tray.
@@ -459,7 +481,7 @@ function turnFx(i, g, s) {
   const pan = panOf(i), own = r.kind === r.team, mine = r.team === me?.team;
   sound.play('flip', { pan, delay: 0.1 });
   setTimeout(() => {
-    ring(card); if (r.kind === 'cat') return;
+    ring(card); rays(card, r.kind); if (r.kind === 'cat') return;
     sound.play(own ? 'yes' : r.kind === 'neutral' ? 'coo' : 'caw', { pan, variant: i, rate: own ? 2 ** (Math.min(6, g.picks - 1) / 12) : 1, gain: own && !mine ? 0.55 : 1 });
   }, 400);
   if (TEAMS.includes(r.kind)) {
@@ -499,7 +521,7 @@ function paintDock() {
   if (form.hidden && showForm && mine && !touch.matches) setTimeout(() => $('clueInput').focus(), 60);
   form.hidden = !showForm; $('readyRow').hidden = !armedClue;
   if (showForm) {
-    $('clueInput').placeholder = t('cluePlaceholder'); $('clueSend').textContent = t(mine ? 'giveClue' : 'setReady'); $('clueSend').disabled = draft.busy;
+    $('clueInput').placeholder = t(mine ? 'cluePlaceholder' : 'nextClue'); $('clueSend').textContent = t(mine ? 'giveClue' : 'setReady'); $('clueSend').disabled = draft.busy;
     const chosen = draft.count, long = paintDock.more || [6, 7, 8, 9, 0, UNLIMITED].includes(chosen);
     html($('counts'), `${COUNTS.filter(n => long || (n >= 1 && n <= 5)).sort((a, b) => (a || 9.5) - (b || 9.5) || 0).map(n => `<button type="button" role="radio" data-n="${n}" class="${chosen === n ? 'on' : ''}${n === UNLIMITED ? ' inf' : ''}" aria-checked="${chosen === n}" aria-label="${n === UNLIMITED ? esc(t('unlimited')) : n}">${countText(n)}</button>`).join('')}${long ? '' : '<button type="button" data-more="1" aria-label="6, 7, 8, 9, 0, ∞">…</button>'}`);
   }
@@ -510,7 +532,7 @@ function paintDock() {
   else if (over) hint = '';
   else if (giver) hint = g.turn === me.team ? (g.phase === 'clue' ? t('clueHint') : t('pokerFace')) : armedClue ? '' : t('aheadHint');
   else if (can) hint = g.picks === 0 ? t(touchy ? 'holdHint' : 'holdHintMouse') : g.guessesLeft === null ? t('anyPicks') : g.guessesLeft === 1 ? t('lastPick') : t('morePicks', { n: g.guessesLeft });
-  else if (g.turn === me?.team) hint = t('planWait'); else hint = t('planHint');
+  else { const open = me && openClue(g, me.team); hint = open ? t(open.n === 1 ? 'planOpen1' : 'planOpen', open) : t(g.turn === me?.team ? 'planWait' : 'planHint'); }
   if ($('hint').textContent !== hint) $('hint').textContent = hint;
   const pick = can ? (held1 ? held1.i : lastMark !== null && isMarked(lastMark) ? lastMark : null) : null, over1 = $('turnOver');
   over1.hidden = pick === null; if (pick !== null) over1.textContent = held1?.auto ? t('putDown') : t('turnOver', { word: g.words[pick] });
@@ -518,8 +540,17 @@ function paintDock() {
   row.hidden = over || (!hint && pick === null);
   const phone = innerWidth < 761 || innerHeight < 521; if (giver && phone && !armed) row.hidden = row.hidden || showForm;
   paintTalk(over, giver, g);
+  paintCoach(can && !learned && !armed && !typing);
   paintResult(over && !held);
   dock.classList.toggle('is-over', over);
+}
+// How a card is turned over, shown once: at the first card this player may turn, until they have turned one.
+function paintCoach(show) {
+  let el = $('coach'); if (!el) { if (!show) return; el = document.createElement('div'); el.id = 'coach'; el.className = 'coach'; $('dock').prepend(el); }
+  el.hidden = !show; if (!show) return;
+  html(el, `<span class="demo" aria-hidden="true"><i class="dcard"><u></u></i>${touch.matches ? ICON.finger : ICON.cursor}</span><p><b>${esc(t('coach'))}</b>${esc(t(touch.matches ? 'coachTouch' : 'coachMouse'))}</p>`);
+  if ($('turnOver').hidden && $('endTurn').hidden) $('guessRow').hidden = true; else $('hint').textContent = '';
+  $('talkRow').hidden = true;   // in its place, so the board keeps its size
 }
 function paintTalk(over, giver, g) {
   const mayThrow = over || !giver || g.turn !== me.team, mayTalk = over || !giver, row = $('talkRow'), phone = innerWidth < 761 || innerHeight < 521;
@@ -612,18 +643,19 @@ function paintLobby() {
   setText('copyInvite', navigator.share && touch.matches ? 'share' : 'copy');
   for (const team of TEAMS) {
     const people = view.players.filter(p => p.team === team), giver = people.find(p => p.role === 'giver'), rest = people.filter(p => p.role === 'guesser');
-    const row = p => `<div class="who${p.connected ? '' : ' off'}${p.id === me?.id ? ' me' : ''}">${bird(p, lang)}<span>${esc(p.name)}</span>${p.id === room.host ? `<small>${esc(t('host'))}</small>` : p.connected ? '' : `<small>${esc(t('away'))}</small>`}${p.role === 'giver' ? `<i class="job">${ICON.giver}</i>` : ''}</div>`;
-    const canGuess = !(me?.team === team && me.role === 'guesser') && (me?.team === team || people.length < MAX_TEAM);
-    html($(team === 'orange' ? 'lobbyOrange' : 'lobbyBlue'), `<h2>${esc(t(team))}</h2>${giver ? row(giver) : `<button class="seat" data-team="${team}" data-role="giver">${esc(t('sitGive'))}</button>`}${rest.map(row).join('')}${canGuess ? `<button class="seat" data-team="${team}" data-role="guesser">${esc(t(me?.team === team ? 'iGuess' : 'sitGuess'))}</button>` : ''}`);
+    const mayHand = () => giver && (host || giver.id === me?.id);
+    const row = p => `<div class="who${p.connected ? '' : ' off'}${p.id === me?.id ? ' me' : ''}">${bird(p, lang)}<span>${esc(p.name)}</span>${p.id === room.host ? `<small>${esc(t('host'))}</small>` : p.connected ? '' : `<small>${esc(t('away'))}</small>`}${p.role === 'giver' ? `<i class="job">${ICON.giver}</i>` : mayHand() ? `<button class="hand" data-hand="${esc(p.id)}" title="${esc(t('handOver', { name: p.name }))}" aria-label="${esc(t('handOver', { name: p.name }))}">${ICON.giver}</button>` : ''}</div>`;
+    const canGuess = !(me?.team === team && me.role === 'guesser') && people.length < MAX_TEAM;
+
+    html($(team === 'orange' ? 'lobbyOrange' : 'lobbyBlue'), `<h2>${esc(t(team))}</h2>${giver ? row(giver) : `<button class="seat" data-team="${team}" data-role="giver">${esc(t('sitGive'))}</button>`}${rest.map(row).join('')}${canGuess ? `<button class="seat" data-team="${team}" data-role="guesser">${esc(t(me?.team === team ? 'iGuess' : 'sitGuess'))}</button>` : ''}<span class="mascot" style="background-image:url(${portrait(team, team === 'orange' ? 4 : 2)})"></span>`);
   }
-  for (const [id, url] of [['lobbyOrange', portrait('orange', 4)], ['lobbyBlue', portrait('blue', 2)]]) if (!$(id).style.backgroundImage) $(id).style.backgroundImage = `url(${url})`;
   html($('roomSettings'), `${settingsHtml(room.settings, !host, true)}${host && view.players.length > 3 ? `<button class="btn" data-act="shuffle">${esc(t('shuffle'))}</button>` : ''}`);
   $('startButton').hidden = !host; setText('startButton', 'start');
   $('lobbyNote').textContent = host ? '' : t('waitHost');
 }
 function settingsHtml(s, locked, inRoom) {
   const seg = (key, field, values, note = '') => `<div class="setting"><span>${esc(t(key))}</span><div class="seg" data-key="${field}">${values.map(([v, text]) => `<button data-v="${v}" class="${String(s[field]) === String(v) ? 'on' : ''}" ${locked ? 'disabled' : ''}>${esc(text)}</button>`).join('')}</div>${note ? `<small>${esc(note)}</small>` : ''}</div>`;
-  const clock = TIMERS[s.timer];
+  const clock = clockOf(s.timer, inRoom ? view.players.filter(p => !p.bot).length : 1);
   return seg('timer', 'timer', Object.keys(TIMERS).map(k => [k, t(`timer${k[0].toUpperCase()}${k.slice(1)}`)]), clock ? t('timerNote', clock) : t('timerOffNote')) + (inRoom ? seg('words', 'lang', [['tr', t('turkish')], ['en', t('english')]]) : '') + seg('botLevel', 'skill', SKILLS.map(k => [k, t(k)]));
 }
 const settingFrom = b => ({ [b.closest('.seg').dataset.key]: b.dataset.v });
@@ -633,7 +665,7 @@ $('roomSettings').addEventListener('click', e => {
   if (change.timer) { roomTimer = change.timer; store.set('roomTimer', roomTimer); }
   ask('settings', { settings: { ...view.room.settings, ...change } });
 });
-for (const id of ['lobbyOrange', 'lobbyBlue']) $(id).addEventListener('click', e => { const b = e.target.closest('button[data-team]'); if (b) ask('seat', { team: b.dataset.team, role: b.dataset.role }); });
+for (const id of ['lobbyOrange', 'lobbyBlue']) $(id).addEventListener('click', e => { const h = e.target.closest('[data-hand]'); if (h) { ask('seat', { player: h.dataset.hand }); return; } const b = e.target.closest('button[data-team]'); if (b) ask('seat', { team: b.dataset.team, role: b.dataset.role }); });
 $('startButton').onclick = () => { sound.unlock(); ask('start', {}); };
 $('copyInvite').onclick = async () => {
   const url = $('inviteUrl').value;
@@ -696,13 +728,15 @@ $('helpButton').onclick = help; $('howTo').onclick = help; $('menuHelp').onclick
 $('closeHelp').onclick = $('gotIt').onclick = () => $('helpDialog').close();
 $('soundButton').onclick = () => { sound.unlock(); sound.setEnabled(!sound.enabled); store.set('sound', sound.enabled); kit?.sound.set(sound.enabled); paintTools(); sound.play('chirp'); };
 function toast(message) {
-  const el = $('toast'); if (!message) return; el.textContent = message; el.hidden = false; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+  const el = $('toast'); if (!message) return;
+  // Never over the cards: on the banner while no clue is up, else at the foot of the page.
+  el.classList.toggle('up', screen() === 'game' && view?.game?.phase === 'clue' && !held); el.textContent = message; el.hidden = false; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
   clearTimeout(toast.timer); toast.timer = setTimeout(() => { el.hidden = true; }, 3200);
 }
 
 // ---------- Keyboard (also keys forwarded by Play's party page) ----------
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { $('menu').hidden = true; $('cluesSheet').hidden = true; if (armed) { armed = null; stickersOpen = false; if (view?.game) { paintBoard(); paintDock(); } } return; }
+  if (e.key === 'Escape') { if (held1) dropCard(true); $('menu').hidden = true; $('cluesSheet').hidden = true; if (armed) { armed = null; stickersOpen = false; if (view?.game) { paintBoard(); paintDock(); } } return; }
   if (e.target.closest?.('input, textarea, dialog') || e.ctrlKey || e.metaKey || e.altKey) return;
   const g = view?.game; if (!g || screen() !== 'game') return;
   const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -5, ArrowDown: 5 }[e.key];
@@ -711,9 +745,14 @@ document.addEventListener('keydown', e => {
     focusTile = i; [...cards()].forEach((c, j) => { c.tabIndex = j === i ? 0 : -1; }); cards()[i].focus(); look(i);
   } else if (e.key === ' ' || e.key === 'Enter') {
     if (!(document.activeElement?.closest?.('.card') || e.isTrusted === false)) return; e.preventDefault(); if (e.repeat) return;
-    if (e.key === 'Enter' && guessing()) { if (held1) dropCard(true); else liftCard(focusTile, true); } else tapCard(focusTile);
+    if (e.key === 'Enter' && guessing() && !armed) { if (!held1 && !g.revealed[focusTile]) { keyHeld = true; liftCard(focusTile); } } else tapCard(focusTile);
   } else if ((e.key === 'e' || e.key === 'E') && guessing() && g.picks > 0) $('endTurn').click();
 });
+
+// Enter is held like a finger: letting go puts the card down.
+let keyHeld = false;
+document.addEventListener('keyup', e => { if (e.key === 'Enter' && keyHeld) { keyHeld = false; dropCard(true); } });
+addEventListener('blur', () => { if (keyHeld) { keyHeld = false; dropCard(true); } });
 
 // ---------- Start ----------
 $('roleSwitch').addEventListener('click', e => { const b = e.target.closest('button[data-role]'); if (!b) return; soloRole = b.dataset.role; store.set('role', soloRole); paintTexts(); });

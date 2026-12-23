@@ -17,7 +17,8 @@ are Murmur's own.
 - **Guessing:** the guessers must make at least one guess and may make up to the number plus
   one (no limit after 0 or ∞). After the first guess they may end guessing at any time.
   A tap marks a card (your bird sits on it); holding a card lifts it for everyone to see and, held
-  to the end, turns it over. Letting go puts it down.
+  to the end, turns it over. Letting go puts it down. With a mouse the same, or mark it and press its
+  button; on a keyboard, hold Enter.
 - **Results:** your own card: keep guessing. A neutral card: the turn ends. The other team's
   card: the turn ends and the card counts for them. The black cat: the guessing team loses at once.
 - **Win:** a team wins as soon as all its cards are revealed, even when the other team revealed
@@ -27,15 +28,17 @@ are Murmur's own.
 
 - **While others play:** the resting team marks its own plan, which only that team sees; the resting
   clue giver writes the next clue, which is said by itself when the turn comes. A clue giver
-  can say or throw nothing while the own team guesses.
+  can say or throw nothing while the own team guesses. A card somebody marked while resting and that
+  turns out right names them; a resting team is reminded of its clues that still have cards out.
 - **Solo:** one tap and you play with three bots, as a guesser (a bot gives you clues) or as the
   clue giver (bot guessers read your clues). Bots play in Turkish and English.
 - **Rooms:** share a link; 2–10 people, no account. Two or three are seated together against bots,
   from four on they are split; anyone can change seats, and bots take the empty ones. The host sets the clock (none, quick, normal or relaxed; every right card adds time), the word
-  language and the bot level, and can shuffle the teams. Clues so far for each team, one-tap rematch with the
+  language and the bot level, and can shuffle the teams; a clue giver can hand the clues to a teammate. With six people or more the clocks are shorter. Clues so far for each team, one-tap rematch with the
   same seats or new clue givers, voice chat.
 - **Play parties:** Murmur is a party game (private `/_party/*` contract, bot seats supported),
-  played with the normal clock.
+  played with the normal clock. Two people share a side against bots; if the bots win, the match counts as a
+  draw between them.
 - Turkish and English throughout; phone first.
 
 ## Run
@@ -62,7 +65,7 @@ Node 22.16 or newer (`node:sqlite`).
   `tools/art/prompts.md`). `src/sounds/`: the sounds, built by `tools/sounds/build.py` (sources and
   licences in `src/sounds/CREDITS.md`). `src/fonts/`: the two typefaces and their licences.
 - `tests/tools/`: people on sockets, a picture of every kind of moment (`look.mjs`) and how long
-  people wait (`waits.mjs`).
+  people wait (`waits.mjs`), whether every word fits (`words.mjs`), turning by touch (`hold.mjs`).
 - `tools/lexicon/`: builds the association tables from the native word lists
   (`tools/lexicon/{tr,en}.txt`) with two language models; see the header of `build.mjs`.
 

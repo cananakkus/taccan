@@ -30,6 +30,8 @@ export const ICON = {
   menu: line('<path d="M4 7h16M4 12h16M4 17h16"/>'), help: line('<path d="M9 9a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1.2-1.5 2.4M12 18h.01"/>'), close: line('<path d="M6 6l12 12M18 6L6 18"/>'),
   soundOn: line('<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15 9a4 4 0 0 1 0 6M18 6a8 8 0 0 1 0 12"/>'), soundOff: line('<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M16 9l5 6M21 9l-5 6"/>'),
   mic: line('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'), micOff: line('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M4 4l16 16"/>'),
+  finger: '<svg viewBox="0 0 24 28" aria-hidden="true"><path d="M8 27c-2-4-6-8-6-11 0-2 3-2 5 1V4a2.300 2.300 0 0 1 4.600 0v7l7 1.600c2 .500 3 2 2.700 4L20 27z" fill="#fff6e4" stroke="#1d1622" stroke-width="2" stroke-linejoin="round"/></svg>',
+  cursor: '<svg viewBox="0 0 24 28" aria-hidden="true"><path d="M5 2l15 14-7 .600L17 25l-4 2-4-8.500L5 23z" fill="#fff6e4" stroke="#1d1622" stroke-width="2" stroke-linejoin="round"/></svg>',
   talk: line('<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/>'), up: line('<path d="M12 19V5M6 11l6-6 6 6"/>'),
   // the clue giver's mark: a speech bubble with a word in it
   giver: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2.5 2.5 0 0 1 2.5 2.5v8A2.5 2.5 0 0 1 20 17h-8l-6 5v-5H4a2.5 2.5 0 0 1-2.5-2.5v-8A2.5 2.5 0 0 1 4 4z" fill="currentColor"/><path d="M6.5 10.5h11" stroke="#fff6e4" stroke-width="2.6" stroke-linecap="round"/></svg>',
