@@ -59,13 +59,16 @@ Node 22.16 or newer (`node:sqlite`).
 - `server/bots.js`: bot clue givers and guessers, reading `lexicon/<lang>.json`.
 - `server/rooms.js`: solo games, rooms, party matches, seats, clocks, what each player sees.
 - `server/server.js`: HTTP, the `/ws` socket, the party adapter, account sign-in, voice.
+- `server/party.js`: Murmur's side of the party contract and its clean-up; `party-adapter.js` and
+  `transport.js` are the copies every Play game shares.
 - `src/`: the page (vanilla JS + Vite). `src/rules.js`, `src/words.js` and `src/i18n.js` are
   shared with the server.
 - `public/art/`: the bird portraits and the cat, cut by `tools/art/cut.py` (how they were made is in
   `tools/art/prompts.md`). `src/sounds/`: the sounds, built by `tools/sounds/build.py` (sources and
   licences in `src/sounds/CREDITS.md`). `src/fonts/`: the two typefaces and their licences.
 - `tests/tools/`: people on sockets, a picture of every kind of moment (`look.mjs`) and how long
-  people wait (`waits.mjs`), whether every word fits (`words.mjs`), turning by touch (`hold.mjs`).
+  people wait (`waits.mjs`), whether every word fits (`words.mjs`), turning by touch
+  (`hold.mjs`), tables of ten on bad days (`crowd.mjs`), bot rounds by the hundred (`matches.mjs`), frame times (`smooth.mjs`).
 - `tools/lexicon/`: builds the association tables from the native word lists
   (`tools/lexicon/{tr,en}.txt`) with two language models; see the header of `build.mjs`.
 
