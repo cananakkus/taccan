@@ -12,7 +12,7 @@ const later = (el, ms) => { setTimeout(() => el.classList.add('bye'), ms); setTi
 const box = (el, pad = 3) => { const b = el.getBoundingClientRect(); return { l: b.left - pad, t: b.top - pad, r: b.right + pad, b: b.bottom + pad }; };
 // A word counts where it rests, not where a lifted card has it for the moment.
 const atRest = card => { const c = card.getBoundingClientRect(), w = card.querySelector('.front .w'), W = w.offsetWidth * (Number(card.style.getPropertyValue('--sx')) || 1), H = w.offsetHeight, y = c.top + w.offsetTop + (c.height - card.offsetHeight) / 2, x = c.left + c.width / 2; return { l: x - W / 2 - 4, t: y - H / 2 - 5, r: x + W / 2 + 4, b: y + H / 2 + 2 }; };
-const inPlay = () => [...[...document.querySelectorAll('#board .card:not(.shown)')].map(atRest), ...[...document.querySelectorAll('#banner .word, #banner .num, #banner .say, #banner .flag, .score b, #clueForm, #turnOver, #endTurn, #coach')].map(el => box(el)).filter(b => b.r - b.l > 7)];
+const inPlay = () => [...[...document.querySelectorAll('#board .card:not(.shown)')].map(atRest), ...[...document.querySelectorAll('#banner .word, #banner .num, #banner .say, #banner .flag, #banner .left, #clock, .score b, #clueForm, #turnOver, #endTurn, #coach')].map(el => box(el)).filter(b => b.r - b.l > 7)];
 const clear = (list, l, t, r, b) => !list.some(o => o.l < r && o.r > l && o.t < b && o.b > t);
 // The free place for a w by h box nearest to a point; `tail` is what sticks out towards it. Rows are tried from
 // the point outwards, and in a row whatever is in the way is stepped over, so little is looked at.
