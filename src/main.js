@@ -342,7 +342,9 @@ function paintBanner() {
   else if (g.phase === 'over') {
     cls += ` ${g.winner || 'neutral'}-card verdict`; key = 'over';
     const why = { found: 'whyFound', gift: 'whyGift', cat: 'whyCat', forfeit: 'whyForfeit', abandoned: 'whyAbandoned' }[g.reason];
-    body = `<span class="word">${esc(g.winner ? t('wins', { team: t(g.winner) }) : t('draw'))}</span><span class="why">${esc(t(why, { team: g.winner ? t(other(g.winner)) : '' }))}</span>`;
+    // A player hears it as theirs; somebody watching, as the team's.
+    const mine = g.winner && me && me.team ? (g.winner === me.team ? 'youWon' : 'youLost') : null, names = { team: g.winner ? t(other(g.winner)) : '', winner: g.winner ? t(g.winner) : '' };
+    cls += ' final'; body = `<span class="word">${esc(mine ? t(mine) : g.winner ? t('wins', { team: names.winner }) : t('draw'))}</span><span class="why">${esc(t(mine && { whyFound: 'theyFound', whyGift: 'theyGift' }[why] || why, names))}</span>`;
   } else if (g.phase === 'clue') {
     const mine = myMove(view); key = `c${g.turnNo}`; cls += ` ${turn}`;
     const text = mine ? t('yourClue') : giver ? t('waitClue', { name: giver.name }) : t('notClue', { team: t(g.turn) });

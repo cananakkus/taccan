@@ -22,6 +22,7 @@ const TR = {
   // clues so far
   cluesSoFar: 'Verilen ipuçları', noClues: 'Henüz ipucu yok', noClue: 'ipucu verilmedi', cardsLeft: '{n} kart kaldı', cardLeft: 'Son kart', cardsNone: 'Hepsi bulundu', meant: 'Aklındaki: {words}',
   // result
+  youWon: 'Kazandınız!', youLost: 'Kaybettiniz', theyFound: '{winner} bütün kartlarını buldu', theyGift: '{winner} takımının son kartını {team} açtı',
   wins: '{team} kazandı', draw: 'Berabere', whyFound: 'Bütün kartlarını buldu', whyGift: 'Son kartını rakibi açtı', whyCat: 'Kara kediyi {team} açtı', whyForfeit: 'Karşı takım ayrıldı', whyAbandoned: 'Oyuncular ayrıldı',
   rematch: 'Rövanş', rematchWait: 'Bekleniyor: {n}/{m}', rotate: 'İpucu veren değişsin', toLobby: 'Takımları değiştir', playAgain: 'Tekrar oyna', nextGive: 'İpucu vereyim', nextGuess: 'Tahmin edeyim', partyNext: 'Birazdan partiye dönülüyor',
   bestClue: 'En iyi ipucu: {word} {n}, {name}', trap: 'En çok kandıran kart: {word}', rounds: 'Kazanılan eller',
@@ -58,6 +59,7 @@ const EN = {
   unlimited: 'unlimited', say: 'Say something', sayTeam: 'Tell your team', throwHint: 'Tap a card or a player to throw it', throwIt: 'Throw something', send: 'Send', teamOnly: 'team only',
   line_this: 'This one', line_no: 'Not that one', line_wait: 'Wait wait wait!', line_trust: 'Trust me', line_sure: 'It has to be', line_lost: 'I’m lost', line_risky: 'Risky…', line_stop: 'Let’s stop',
   cluesSoFar: 'Clues so far', noClues: 'No clues yet', noClue: 'no clue given', cardsLeft: '{n} cards left', cardLeft: 'Last card', cardsNone: 'All found', meant: 'Meant: {words}',
+  youWon: 'You won!', youLost: 'You lost', theyFound: '{winner} found all its cards', theyGift: '{team} turned over {winner}’s last card',
   wins: '{team} wins', draw: 'A draw', whyFound: 'Found all its cards', whyGift: 'The other team turned over its last card', whyCat: '{team} woke the black cat', whyForfeit: 'The other team left', whyAbandoned: 'The players left',
   rematch: 'Rematch', rematchWait: 'Waiting: {n}/{m}', rotate: 'New clue givers', toLobby: 'Change teams', playAgain: 'Play again', nextGive: 'I’ll give clues', nextGuess: 'I’ll guess', partyNext: 'Back to the party in a moment',
   bestClue: 'Best clue: {word} {n}, {name}', trap: 'The card that fooled you: {word}', rounds: 'Rounds won',
