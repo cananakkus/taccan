@@ -42,14 +42,16 @@ norm = lambda x: level(x, -18)
 def note(semi, wait=0, dur=1.1, db=0): return cut(88269, 0, dur, rate=2 ** (semi / 12), fade=0.5, db=db), wait
 def kal(semi, wait=0, dur=1.3, db=0): return norm(cut(331047, 0.17, dur, rate=2 ** (semi / 12), fade=0.6)) * 10 ** (db / 20), wait
 S = {
-    'chirp': [level(cut(812036, 0, .28, hp=700), -25), level(cut(233254, .25, .3, hp=700), -25), level(cut(85403, .62, .26, hp=900), -26)],
-    'lift': [level(cut(269188, 0, .55, hp=150), -26), level(cut(502659, 0, .45, hp=150), -26)],
+    # a bird lands on a card: a soft chirp, an octave-ish below the recording, and a tap of card under it
+    'chirp': [level(mix((norm(cut(812036, 0, .3, rate=.72, hp=500, lp=5200, fade=.12)) * .7, .02), (norm(cut(502658, 0, .16, hp=120, lp=4000)), 0)), -26), level(mix((norm(cut(233254, .25, .32, rate=.7, hp=500, lp=5200, fade=.12)) * .7, .02), (norm(cut(502658, .5, .16, hp=120, lp=4000)), 0)), -26), level(mix((norm(cut(85403, .62, .3, rate=.75, hp=500, lp=5200, fade=.12)) * .7, .02), (norm(cut(502658, 0, .16, rate=.9, hp=120, lp=4000)), 0)), -26)],
+    'lift': [level(cut(502659, 0, .45, hp=150, lp=7000), -26), level(cut(502659, 0, .45, rate=.88, hp=150, lp=7000), -26)],
     'flip': [level(cut(507214, t, .42, hp=70), -17) for t in (1.6, 2.9, 4.2)],
     'yes': [level(mix(kal(0), kal(7, .07), kal(12, .14), (norm(cut(812036, 0, .28, hp=700)) * .5, .2)), -19), level(mix(kal(2), kal(9, .07), kal(14, .14), (norm(cut(233254, .25, .3, hp=700)) * .5, .2)), -19)],
-    'coo': [level(cut(607224, 0, 1.5, hp=120, fade=.2), -20), level(cut(735366, 0, 1.6, hp=120, fade=.2), -20), level(cut(593598, 1.35, 1.15, hp=120, fade=.2), -20)],
-    'caw': [level(cut(548100, .17, .78, hp=200, fade=.15), -20), level(cut(611150, 0, .6, hp=200, fade=.12), -20)],
-    'cat': [level(mix((cut(146972, 0, 1.48, hp=100, fade=.3), 0), (cut(146963, 0, 1.4, hp=100, fade=.4, db=-5), .9)), -13)],
-    'clue': [level(mix(note(0), note(4, .09), note(7, .18)), -21)],
+    'coo': [level(cut(607224, 0, .95, hp=140, lp=3500, fade=.3), -20), level(cut(735366, 0, 1.0, hp=140, lp=3500, fade=.3), -20), level(cut(593598, 1.35, .95, hp=140, lp=3500, fade=.3), -20)],
+    'caw': [level(cut(548100, .17, .6, rate=.86, hp=200, lp=4200, fade=.2), -20), level(cut(611150, 0, .6, hp=200, lp=4200, fade=.15), -20)],
+    # the card slams down, a beat, and one slow low meow
+    'cat': [level(mix((norm(cut(507214, 1.6, .5, rate=.55, hp=40, lp=1800, fade=.3)), 0), (norm(cut(759416, 0, 1.25, rate=.56, hp=80, lp=3800, fade=.3)) * 1.1, .32)), -15)],
+    'clue': [level(mix((norm(cut(507214, 1.6, .3, hp=90, lp=5000)) * .9, 0), (norm(cut(502659, 0, .3, hp=150, lp=6000)) * .5, .13), kal(-12, .1, dur=.7, db=-2), kal(-5, .2, dur=.9, db=-2)), -21)],
     'turn': [level(mix((norm(cut(164477, 0, 1.0, hp=120, fade=.3)), 0), kal(7, .25, db=-5), kal(12, .37, db=-5)), -20)],
     'pass': [level(cut(701283, 0, .9, hp=120, fade=.3), -25)],
     'throw': [level(cut(877976, 0, .4, hp=200), -29), level(cut(389690, .2, .4, hp=200), -29)], 'splat': [level(cut(460876, 0, .4), -22)], 'land': [level(cut(502658, 0, .3, hp=120), -27)],
