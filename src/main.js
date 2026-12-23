@@ -295,7 +295,10 @@ function paintSides() {
 function fitNames(box) {
   const names = [...box.querySelectorAll('.who > span')]; for (const el of names) el.style.fontSize = el.style.letterSpacing = '';
   const small = names.map(el => [el, el.clientWidth, el.scrollWidth, parseFloat(getComputedStyle(el).fontSize)]).filter(([, have, need]) => have && need > have);
-  for (const [el, have, need, size] of small) { const fs = Math.floor(size * have / (need + 1) * 4) / 4; el.style.fontSize = `${Math.max(10.5, fs)}px`; if (fs < 10.5) el.style.letterSpacing = '-.045em'; }
+  const set = (el, fs) => { el.__fs = fs; el.style.fontSize = `${Math.max(10.5, fs)}px`; el.style.letterSpacing = fs < 10.5 ? '-.045em' : ''; };
+  for (const [el, have, need, size] of small) set(el, Math.floor(size * have / (need + 1) * 4) / 4);
+  // Letters do not shrink quite evenly: the few that still do not fit go down by halves.
+  for (let k = 0; k < 4; k++) for (const el of small.map(x => x[0]).filter(el => el.scrollWidth > el.clientWidth)) set(el, el.__fs - 0.5);
 }
 const folk = team => view.players.filter(p => p.team === team).sort((a, b) => (b.role === 'giver') - (a.role === 'giver'));
 function who(p, g) {
