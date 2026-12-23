@@ -14,14 +14,19 @@ const box = (el, pad = 3) => { const b = el.getBoundingClientRect(); return { l:
 const atRest = card => { const c = card.getBoundingClientRect(), w = card.querySelector('.front .w'), W = w.offsetWidth * (Number(card.style.getPropertyValue('--sx')) || 1), H = w.offsetHeight, y = c.top + w.offsetTop + (c.height - card.offsetHeight) / 2, x = c.left + c.width / 2; return { l: x - W / 2 - 4, t: y - H / 2 - 5, r: x + W / 2 + 4, b: y + H / 2 + 2 }; };
 const inPlay = () => [...[...document.querySelectorAll('#board .card:not(.shown)')].map(atRest), ...[...document.querySelectorAll('#banner .word, #banner .num, #banner .say, #banner .flag, .score b, #clueForm, #turnOver, #endTurn, #coach')].map(el => box(el)).filter(b => b.r - b.l > 7)];
 const clear = (list, l, t, r, b) => !list.some(o => o.l < r && o.r > l && o.t < b && o.b > t);
-// The free place for a w by h box nearest to a point; `tail` is what sticks out towards it.
+// The free place for a w by h box nearest to a point; `tail` is what sticks out towards it. Rows are tried from
+// the point outwards, and in a row whatever is in the way is stepped over, so little is looked at.
 function nearest(w, h, at, avoid, tail = 0) {
-  let best = null;
-  for (let y = 4; y <= innerHeight - h - 4; y += 3) {
+  const top = 4, low = innerHeight - h - 4, far = innerWidth - w - 4, home = Math.max(4, Math.min(far, at.x - w / 2)); let best = null;
+  if (low < top || far < 4) return null;
+  const start = Math.max(top, Math.min(low, at.y - h / 2));
+  for (let k = 0; k < 2 * innerHeight / 3; k++) {
+    const y = start + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * 3; if (y < top || y > low) continue;
     const above = y + h / 2 < at.y, dy = Math.abs(y + h / 2 - at.y) * 1.2; if (best && dy >= best.d) continue;
-    for (let x = 4; x <= innerWidth - w - 4; x += 6) {
-      const d = dy + Math.max(0, Math.abs(x + w / 2 - at.x) - w * 0.3);
-      if ((!best || d < best.d) && clear(avoid, x, above ? y : y - tail, x + w, above ? y + h + tail : y + h)) best = { x, y, d, above };
+    const t = above ? y : y - tail, b = above ? y + h + tail : y + h, row = avoid.filter(o => o.t < b && o.b > t);
+    for (const way of [1, -1]) {
+      let x = home, o; while (x >= 4 && x <= far && (o = row.find(o => o.l < x + w && o.r > x))) x = way > 0 ? o.r : o.l - w;
+      if (x < 4 || x > far) continue; const d = dy + Math.max(0, Math.abs(x + w / 2 - at.x) - w * 0.3); if (!best || d < best.d) best = { x, y, d, above };
     }
   }
   return best;
@@ -49,9 +54,9 @@ export function speech(id, anchor, text, team) {
   if (settle(el)) later(el, 2400 + text.length * 45);
 }
 // The cards moved under what was said (another screen size, a taller dock): find each remark a new place.
-export function resettle() { for (const el of speaking.values()) if (el.isConnected) settle(el); for (const s of air.querySelectorAll('.shot.hit')) s.remove(); }
-function settle(el) {
-  const at = centre(el.anchor), avoid = inPlay(); let best = null; el.style.left = el.style.top = '0px';
+export function resettle() { let words = null; for (const el of speaking.values()) if (el.isConnected) settle(el, words ||= inPlay()); for (const s of air.querySelectorAll('.shot.hit')) s.remove(); }
+function settle(el, words = inPlay()) {
+  const at = centre(el.anchor), avoid = [...words]; let best = null; el.style.left = el.style.top = '0px';
   for (const other of speaking.values()) if (other !== el && other.isConnected) avoid.push({ l: parseFloat(other.style.left) - 3, t: parseFloat(other.style.top) - 3, r: parseFloat(other.style.left) + other.offsetWidth + 3, b: parseFloat(other.style.top) + other.offsetHeight + 3 });
   // Broad and low fits between two rows of words where a square bubble would not.
   for (const [wide, small] of [[210, 0], [300, 0], [210, 1], [340, 1]]) {

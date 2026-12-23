@@ -291,8 +291,12 @@ function paintSides() {
   }
   if (!$('cluesSheet').hidden) paintClues();
 }
-// A long name is set a little smaller before it is cut.
-function fitNames(box) { for (const el of box.querySelectorAll('.who > span')) { el.style.fontSize = ''; if (!el.clientWidth) continue; let size = parseFloat(getComputedStyle(el).fontSize); while (el.scrollWidth > el.clientWidth && size > 10.5) { size -= 0.5; el.style.fontSize = `${size}px`; } } }
+// A long name is set smaller until it fits, down to 10.5 px. All are read together, then written together.
+function fitNames(box) {
+  const names = [...box.querySelectorAll('.who > span')]; for (const el of names) el.style.fontSize = '';
+  const small = names.map(el => [el, el.clientWidth, el.scrollWidth, parseFloat(getComputedStyle(el).fontSize)]).filter(([, have, need]) => have && need > have);
+  for (const [el, have, need, size] of small) el.style.fontSize = `${Math.max(10.5, Math.floor(size * have / (need + 1) * 4) / 4)}px`;
+}
 const folk = team => view.players.filter(p => p.team === team).sort((a, b) => (b.role === 'giver') - (a.role === 'giver'));
 function who(p, g) {
   const acting = g && g.phase !== 'over' && !held && g.turn === p.team && p.role === (g.phase === 'clue' ? 'giver' : 'guesser');
@@ -347,7 +351,7 @@ function paintBanner() {
   if (clockAt && g.phase !== 'over' && !held) body += `<span class="clock" id="clock"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="15.915"/><circle class="run" cx="20" cy="20" r="15.915"/></svg><b></b></span>`;
   if (key !== bannerKey) { const bannerWas = bannerKey === '' || key.slice(1) !== `${g.turnNo}` ? '' : bannerKey.startsWith('v') && g.picks > 0 ? 'v' : ''; bannerKey = key; cls += key[0] === 'g' && !bannerWas.startsWith('v') ? ' fresh' : ''; el.__cls = ''; } else cls += el.__cls || '';
   if (el.className !== cls) el.className = cls;
-  html(el, body); tickClock(); fitBanner();
+  const fresh = html(el, body); tickClock(); if (fresh) fitBanner(); // measuring is slow, so only when something changed
 }
 function said(clue, picks, total) {
   const by = playerById(clue.by);
