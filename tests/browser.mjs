@@ -50,24 +50,24 @@ async function until(page, fn, ms = 30000, what = 'condition') {
   while (Date.now() < end) { const s = await state(page); if (s && await fn(s)) return s; await sleep(150); }
   throw Error(`timed out waiting for ${what}`);
 }
-// Nothing scrolls, the board and the controls are on screen, no word spills out of its tile.
+// Nothing scrolls, the board and the controls are on screen, no word runs out of its card.
 async function fits(page, label) {
   const r = await page.evaluate(() => {
     const vw = innerWidth, vh = innerHeight, bad = [];
     if (document.scrollingElement.scrollHeight > vh + 1) bad.push(`page scrolls ${document.scrollingElement.scrollHeight}>${vh}`);
     const visible = el => el && !el.closest('[hidden]') && el.getClientRects().length;
-    for (const sel of ['#board', '#actions', '.topbar', '#turn', '#clueCard', '.home-card', '#lobbyTeams', '#startButton', '#resultCard']) {
+    for (const sel of ['#board', '#banner', '#dock', '#clueForm', '#guessRow', '#talkRow', '#resultRow', '#coach', '#sideOrange .score', '#sideBlue .score', '#sideOrange .folk', '#sideBlue .folk', '.home-mid', '.lobby-mid', '#startButton']) {
       const el = document.querySelector(sel); if (!visible(el)) continue;
       const b = el.getBoundingClientRect();
       if (b.bottom > vh + 1 || b.right > vw + 1 || b.left < -1 || b.top < -1) {
-        // The lobby scrolls inside itself; only its own box must fit.
-        if (!el.closest('.lobby')) bad.push(`${sel} outside ${Math.round(b.left)},${Math.round(b.top)},${Math.round(b.right)},${Math.round(b.bottom)}`);
+        bad.push(`${sel} outside ${Math.round(b.left)},${Math.round(b.top)},${Math.round(b.right)},${Math.round(b.bottom)}`);
       }
     }
-    for (const t of document.querySelectorAll('#board .tile')) {
-      const w = t.querySelector('.word'); if (!w) continue;
-      if (w.scrollWidth > t.clientWidth + 1) bad.push(`word spills: ${w.textContent}`);
-      const b = t.getBoundingClientRect(); if (b.height < 40) bad.push(`tile too small: ${Math.round(b.width)}x${Math.round(b.height)}`);
+    for (const c of document.querySelectorAll('#board .card')) {
+      const w = c.querySelector('.front .w'); if (!w || !visible(c)) continue;
+      const b = c.getBoundingClientRect(), t = c.querySelector(c.matches('.shown') ? '.back .w' : '.front .w').getBoundingClientRect();
+      if (!c.matches('.turning, .lifted') && (t.left < b.left + 4 || t.right > b.right - 4)) bad.push(`word at the edge: ${w.textContent}`);
+      if (b.height < 40) bad.push(`card too small: ${Math.round(b.width)}x${Math.round(b.height)}`);
     }
     return bad;
   });
@@ -87,13 +87,16 @@ function bestTile(s) {
   });
   return best;
 }
-// Marks a card, then reveals it with the ✓ on it.
+// Turns a card over, each time in another of the ways there are: holding it, marking it and pressing
+// its button, or holding Enter on it.
+let ways = 0;
 async function tap(page, i) {
-  const tile = page.locator('#board .tile').nth(i);
-  if (!(await tile.getAttribute('class')).split(' ').includes('mine')) await tile.click();
-  await tile.locator('.ok').waitFor({ state: 'visible', timeout: 5000 });
-  await sleep(200);
-  await tile.locator('.ok').click();
+  const card = page.locator('#board .card').nth(i), way = ways++ % 3;
+  if (way === 0) { const b = await card.boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + b.height * 0.8); await page.mouse.down(); await sleep(1750); await page.mouse.up(); return; }
+  if (way === 1) { if (!(await state(page)).marks[i]?.includes((await state(page)).you)) await card.click(); await sleep(150); await page.click('#turnOver'); await sleep(1300); return; }
+  await card.focus(); for (let k = 0; k < 25 && await page.evaluate(i => document.activeElement?.dataset.i !== String(i), i); k++) await card.focus();
+  const at = await page.evaluate(() => Number(document.activeElement.dataset.i));
+  if (at === i) { await page.evaluate(i => { const c = document.querySelectorAll('#board .card')[i]; c.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true })); c.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true })); }, i); await page.keyboard.down('Enter'); await sleep(1500); await page.keyboard.up('Enter'); }
 }
 async function guessTurn(page, s) {
   const g = s.game, n = g.clue.count;
@@ -108,7 +111,9 @@ async function clueTurn(page, s, skill = 'normal') {
   const game = { words: g.words.map(w => index.get(fold(w, g.lang))), key: g.key, revealed: g.revealed, log: g.log.map(e => ({ ...e, word: e.word && fold(e.word, g.lang) })), lang: g.lang };
   const me = s.players.find(p => p.id === s.you);
   const choice = chooseClue(game, lex, me.team, skill, Math.random);
+  for (const i of choice.targets) await page.locator('#board .card').nth(i).click();
   await page.fill('#clueInput', choice.word);
+  if (!await page.locator(`#counts button[data-n="${choice.count}"]`).count()) await page.click('#counts [data-more]');
   await page.click(`#counts button[data-n="${choice.count}"]`);
   await page.click('#clueSend');
   return choice;
@@ -125,7 +130,7 @@ async function play(page, label, { every, limit = 240000 } = {}) {
     const mine = me && s.game.turn === me.team;
     let moved = false;
     if (mine && s.game.phase === 'clue' && me.role === 'giver' && await page.isVisible('#clueForm')) { await clueTurn(page, s); moved = true; }
-    else if (mine && s.game.phase === 'guess' && me.role === 'guesser' && await page.isVisible('#guessBar')) { await guessTurn(page, s); moved = true; }
+    else if (mine && s.game.phase === 'guess' && me.role === 'guesser' && !await page.evaluate(() => document.querySelector('#banner .flag'))) { await guessTurn(page, s); moved = true; }
     // After a move, wait for the server to take it (not just any update, such as a pointer).
     const g = s.game;
     if (moved) await until(page, n => n.game.turnNo !== g.turnNo || n.game.phase !== g.phase || n.game.picks !== g.picks || n.room.round !== s.room.round, 60000, `${label}: the move to land`);
@@ -146,15 +151,15 @@ const scenarios = {
     await sleep(500); await fits(page, 'game'); await shot(page, `solo-${lang}-${tag}-2-start`);
     s = await until(page, s => myGuess(s), 40000, 'our first clue');
     await sleep(700); await shot(page, `solo-${lang}-${tag}-3-clue`);
+    if (!await page.isVisible('#coach')) throw Error('the hold is not shown at the first card');
     const marked = bestTile(s);
-    await page.locator('#board .tile').nth(marked).click(); await sleep(400);
+    await page.locator('#board .card').nth(marked).click(); await sleep(400);
     await fits(page, 'guess'); await shot(page, `solo-${lang}-${tag}-4-marked`);
-    await page.locator('#board .tile').nth(marked).locator('.ok').click(); await sleep(500);
-    await shot(page, `solo-${lang}-${tag}-5-reveal`);
-    s = await play(page, `solo ${lang}`, { every: async n => { if (n === 6) { await sleep(400); await shot(page, `solo-${lang}-${tag}-6-midgame`); if (await page.isVisible('#logButton')) { await page.click('#logButton'); await sleep(300); await shot(page, `solo-${lang}-${tag}-6b-log`); await page.click('#closeLog'); } } } });
-    await sleep(1800); await fits(page, 'result'); await shot(page, `solo-${lang}-${tag}-7-result`);
-    await page.click('[data-act="peek"]'); await sleep(300); await shot(page, `solo-${lang}-${tag}-8-key`);
-    await page.click('[data-act="peek"]');
+    ways = 0; await tap(page, marked); await sleep(100); await shot(page, `solo-${lang}-${tag}-5-reveal`); await sleep(900);
+    if (await page.isVisible('#coach')) throw Error('the hold is still explained after the first card');
+    s = await play(page, `solo ${lang}`, { every: async n => { if (n === 6) { await sleep(400); await shot(page, `solo-${lang}-${tag}-6-midgame`); await page.click('#sideOrange .score'); await sleep(300); await shot(page, `solo-${lang}-${tag}-6b-clues`); await page.click('#closeClues'); } } });
+    await sleep(6500); await fits(page, 'result'); await shot(page, `solo-${lang}-${tag}-7-result`);
+    if ((await page.locator('#board.keyed').count()) !== 1) throw Error('the key is not shown at the end');
     await page.click('[data-act="again"]');
     const again = await until(page, n => n.room.round === 2 && n.game.phase !== 'over', 10000, 'a second round');
     results.push(`solo guesser ${lang} ${tag}: ${summary(s)}; round 2 dealt (${again.game.first} starts)`);
@@ -165,14 +170,15 @@ const scenarios = {
     await page.click('#roleGive'); await page.click('#playNow');
     await until(page, s => s.game && s.game.key, 10000, 'the key');
     await sleep(400); await shot(page, `giver-${lang}-${tag}-0-start`);
-    await page.waitForSelector('#clueForm:not([hidden])', { timeout: 60000 });
+    await until(page, s => s.game.phase === 'clue' && s.game.turn === 'orange', 60000, 'our turn to give a clue'); await sleep(1600);
     await fits(page, 'clue'); await shot(page, `giver-${lang}-${tag}-1-key`);
     await page.fill('#clueInput', 'two words');
     await page.click('#counts button[data-n="2"]');
     await page.click('#clueSend'); await sleep(300);
     await shot(page, `giver-${lang}-${tag}-2-error`);
     const s0 = await state(page);
-    await page.fill('#clueInput', s0.game.words[0]); await page.click('#clueSend'); await sleep(400);
+    await page.fill('#clueInput', s0.game.words.find((w, i) => !s0.game.revealed[i])); if (!(await page.getAttribute('#clueInput', 'class'))?.includes('bad')) throw Error('a board word is not flagged while typing');
+    await page.click('#clueSend'); await sleep(400);
     const err = await page.textContent('#toast');
     if (!(await state(page)).game || (await state(page)).game.phase !== 'clue') throw Error('a refused clue ended the turn');
     const s = await play(page, `giver ${lang}`, { every: async n => { if (n === 1) { await sleep(2500); await shot(page, `giver-${lang}-${tag}-3-bots-guess`); } } });
@@ -188,12 +194,12 @@ const scenarios = {
     for (let i = 0; i < 400; i++) {
       const s = await state(page);
       if (s?.game && myGuess(s) && s.game.turnNo >= 3 && s.game.picks === 0 && s.game.clue.count >= 2 && s.game.left.orange + s.game.left.blue <= 14) break;
-      if (s?.game?.phase === 'over') { await page.click('[data-act="again"]'); await sleep(1500); continue; }
-      if (s?.game && myGuess(s) && await page.isVisible('#guessBar')) await guessTurn(page, s);
+      if (s?.game?.phase === 'over') { await sleep(6000); await page.click('[data-act="again"]'); await sleep(1500); continue; }
+      if (s?.game && myGuess(s)) await guessTurn(page, s);
       await sleep(500);
     }
     const s = await until(page, s => myGuess(s) && s.game.picks === 0, 60000, 'a guessing turn');
-    await page.locator('#board .tile').nth(bestTile(s)).click();
+    await sleep(1500); await page.locator('#board .card').nth(bestTile(s)).click();
     await sleep(900); await shot(page, 'og');
     results.push(`og: clue ${s.game.clue.word} ${s.game.clue.count}, turn ${s.game.turnNo}`);
     return page;
@@ -205,7 +211,7 @@ const scenarios = {
     const invite = await a.inputValue('#inviteUrl');
     await b.goto(invite);
     await until(a, s => s.players.length === 2, 10000, 'the friend');
-    await b.click('button.seat.join[data-team="blue"][data-role="giver"]');
+    await b.click('button.seat[data-team="blue"][data-role="giver"]');
     await until(a, s => s.players.some(p => p.team === 'blue' && p.role === 'giver'), 5000, 'the seat');
     await a.click('.seg[data-key="timer"] button[data-v="quick"]');
     await sleep(400);
@@ -232,12 +238,12 @@ const scenarios = {
     }
     const sm = await until(a, s => myGuess(s), 60000, 'our guessing turn');
     const mt = bestTile(sm);
-    await a.locator('#board .tile').nth(mt).click();
+    await sleep(1500); await a.locator('#board .card').nth(mt).click();
     await until(b, s => s.marks?.[mt]?.length, 10000, 'the mark to show');
     await sleep(400); await shot(a, 'room-2b-marked-phone'); await shot(b, 'room-2b-marked-desktop');
     const [sa] = await Promise.all([play(a, 'room A', { every: async n => { if (n === 3) { await shot(a, 'room-3-mid-phone'); await shot(b, 'room-3-mid-desktop'); } } }), play(b, 'room B')]);
     await sleep(1800); await shot(a, 'room-4-result-phone'); await shot(b, 'room-4-result-desktop');
-    await a.click('[data-act="rematch-now"]');
+    await sleep(5000); await a.click('[data-act="now"]');
     const r2 = await until(b, s => s.room.round === 2, 10000, 'the rematch');
     const w2 = r2.players.filter(p => !p.bot && p.role === 'giver').map(p => p.name);
     results.push(`room: voice connected both ways (${heard} speaking); marks show names; ${summary(sa)}; rematch in one tap, round 2 clue givers (people): ${w2.join(', ') || 'none'}`);
@@ -280,7 +286,7 @@ const scenarios = {
     await page.waitForSelector('#net:not([hidden])', { timeout: 5000 }).then(() => shot(page, 'lag-1-connecting')).catch(() => {});
     const s = await until(page, s => s.game, 30000, 'a game on a slow line');
     const dealt = Date.now() - t1;
-    await until(page, s => myGuess(s), 60000, 'our clue');
+    await until(page, s => myGuess(s), 60000, 'our clue'); await sleep(1500);
     await guessTurn(page, await state(page));
     await sleep(2500);
     const room = s.room.code;
@@ -308,7 +314,7 @@ const scenarios = {
       await page.click('#menuButton'); await sleep(300); await shot(page, `size-${tag}-3-menu`);
       await page.click('#menuHelp'); await sleep(200); await shot(page, `size-${tag}-4-help`); await page.click('#gotIt');
       await play(page, `${tag}`);
-      await sleep(1600); await fits(page, `${tag} result`); await shot(page, `size-${tag}-5-result`);
+      await sleep(6500); await fits(page, `${tag} result`); await shot(page, `size-${tag}-5-result`);
       await page.click('[data-act="swap"]');
       await until(page, s => s.room.round === 2 && s.game.key && s.players.find(p => p.id === s.you).role === 'giver', 30000, 'the clue giver seat');
       await sleep(600); await fits(page, `${tag} giver`); await shot(page, `size-${tag}-6-giver`);

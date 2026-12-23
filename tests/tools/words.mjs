@@ -1,0 +1,33 @@
+// Puts every word of a list on the board, 25 at a time, in every size and state, and measures the
+// clear air on both sides of each word and its height. Needs a server on PORT.
+//   PLAYWRIGHT=.../index.mjs node tests/tools/words.mjs
+import { readFileSync } from 'node:fs';
+const { chromium } = await import(process.env.PLAYWRIGHT || 'playwright');
+const PORT = process.env.PORT || 3961, b = await chromium.launch({ headless: true });
+const SIZES = { desk: [1440, 900], big: [1920, 1080], laptop: [1280, 640], tablet: [820, 1180], phone: [390, 844], narrow: [360, 640], land: [844, 390], landsmall: [667, 375] };
+let bad = 0;
+for (const lang of ['en', 'tr']) for (const [name, [width, height]] of Object.entries(SIZES)) {
+  const c = await b.newContext({ viewport: { width, height }, hasTouch: width < 900, isMobile: width < 900 }), p = await c.newPage();
+  await p.goto(`http://127.0.0.1:${PORT}/?lang=${lang}`); await p.click('#playNow'); await p.waitForSelector('#board .card'); await p.waitForTimeout(1800);
+  const words = readFileSync(new URL(`../../tools/lexicon/${lang}.txt`, import.meta.url), 'utf8').split('\n').filter(Boolean).map(w => w.toLocaleUpperCase(lang));
+  const out = await p.evaluate(words => {
+    const css = document.createElement('style'); css.textContent = '*{transition:none!important;animation:none!important}'; document.head.append(css);
+    const cards = [...document.querySelectorAll('#board .card')], g = globalThis.__murmur.state().game, r = { air: 99, word: '', small: 99, tiny: '', sx: 1, over: 0, card: '' };
+    r.card = `${cards[0].offsetWidth}x${cards[0].offsetHeight}`;
+    // The longest words are measured together too, which is the hardest board there can be.
+    const long = [...words].sort((a, b) => b.length - a.length), order = [...long.slice(0, 25), ...words, ...words.slice(0, (25 - words.length % 25) % 25)];
+    for (let k = 0; k < order.length; k += 25) {
+      const set = order.slice(k, k + 25); g.words = set; cards.forEach((c, i) => c.querySelectorAll('.w').forEach(w => { w.textContent = set[i]; })); dispatchEvent(new Event('resize'));
+      for (const state of ['', 'can marked', 'plan marked', 'lifted can', 'k-cat', 'shown']) cards.forEach((c, i) => {
+        c.className = `card ${state}`; const box = c.querySelector(state === 'shown' ? '.back' : '.front').getBoundingClientRect(), w = c.querySelector(state === 'shown' ? '.back .w' : '.front .w').getBoundingClientRect();
+        const air = Math.min(w.left - box.left, box.right - w.right) / box.width * c.offsetWidth; if (air < r.air) { r.air = +air.toFixed(1); r.word = `${set[i]} ${state}`; }
+        if (w.top < box.top || w.bottom > box.bottom) r.over++;
+        const fs = parseFloat(getComputedStyle(c.querySelector('.front .w')).fontSize), sx = Number(c.style.getPropertyValue('--sx')); if (fs < r.small) { r.small = fs; r.tiny = set[i]; } r.sx = Math.min(r.sx, sx);
+      });
+    }
+    return r;
+  }, words);
+  if (out.air < 6 || out.over) bad++;
+  console.log(lang, name.padEnd(9), 'card', out.card.padEnd(8), 'least air', out.air, `px (${out.word.trim()})`, 'smallest letters', out.small, `px (${out.tiny})`, 'narrowest', out.sx, 'too tall', out.over); await c.close();
+}
+console.log(bad ? `BAD ${bad}` : 'all words clear'); await b.close(); process.exit(bad ? 1 : 0);
