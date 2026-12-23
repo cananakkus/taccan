@@ -1,11 +1,12 @@
 // Rules and limits shared by the server and the page.
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 export const TEAMS = ['orange', 'blue'];
 export const other = team => (team === 'orange' ? 'blue' : 'orange');
-export const KINDS = ['orange', 'blue', 'neutral', 'bomb'];
+export const KINDS = ['orange', 'blue', 'neutral', 'cat'];
 
-// The board: 25 words. The team that starts has 9 cards, the other 8; 7 neutral cards and 1 bomb.
-export const BOARD = { cols: 5, rows: 5, first: 9, second: 8, neutral: 7, bomb: 1 };
+// The board: 25 words. The team that starts has 9 cards, the other 8; 7 neutral cards and
+// 1 black cat.
+export const BOARD = { cols: 5, rows: 5, first: 9, second: 8, neutral: 7, cat: 1 };
 
 // A clue's number: 0-9, or unlimited. A number of 1-9 allows that many guesses plus one;
 // 0 and unlimited allow any number of guesses. Every turn needs at least one guess.
@@ -14,16 +15,17 @@ export const COUNTS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, UNLIMITED];
 export const validCount = n => COUNTS.includes(n);
 export const guessLimit = n => (n === 0 || n === UNLIMITED ? null : n + 1); // null: no limit
 
-// Timers, in seconds: the clue giver's time (with extra time for the first clue of a round)
-// and the guessers' time. Off by default.
+// Clocks, in seconds: the clue giver's time (`first`: for each team's first clue of a round),
+// the guessers' time, and what every right card adds to it.
 export const TIMERS = {
   off: null,
-  quick: { clue: 90, first: 30, guess: 60 },
-  relaxed: { clue: 180, first: 120, guess: 90 },
+  quick: { clue: 45, first: 75, guess: 30, bonus: 10 },
+  normal: { clue: 60, first: 90, guess: 45, bonus: 15 },
+  relaxed: { clue: 120, first: 180, guess: 90, bonus: 30 },
 };
 export const SKILLS = ['easy', 'normal', 'hard'];
-export const MAX_PLAYERS = 8; // people in a room (bots fill the empty seats)
-export const MAX_TEAM = 4;
+export const MAX_PLAYERS = 10; // people in a room (bots fill the empty seats)
+export const MAX_TEAM = 5;
 
 export const DEFAULT_SETTINGS = { timer: 'off', lang: 'tr', skill: 'normal' };
 export function cleanSettings(input, base = DEFAULT_SETTINGS) {
@@ -38,7 +40,9 @@ export function cleanSettings(input, base = DEFAULT_SETTINGS) {
 }
 export const cleanLang = lang => (lang === 'en' ? 'en' : 'tr');
 
-export const COLORS = ['#f2a93b', '#ef6f5e', '#e85d9a', '#a77bf3', '#5b8def', '#3fb8c9', '#46c08a', '#b9c94a'];
+// Ten player colours, the same as Play's own; in a room no two people share one. Each colour
+// has its own crest on the player's bird (src/art.js), so colour is never the only sign.
+export const COLORS = ['#ffd23f', '#ff8c42', '#ff5fa2', '#ff5252', '#9d8cff', '#5b8cff', '#3ee0d0', '#4be38a', '#b8f34a', '#f4f1ff'];
 export const cleanColor = color => (COLORS.includes(color) ? color : COLORS[0]);
 
 // Names: no control, bidi or invisible characters; at most `max` whole characters (an
@@ -51,4 +55,8 @@ export function cleanName(value, fallback = '', max = 16) {
   return parts.slice(0, max).join('').trim() || fallback;
 }
 
-export const REACTIONS = ['👍', '😂', '😮', '🤔', '🔥', '🙈'];
+// What people can throw at a card, a clue or each other, and the ready-made lines, which every
+// reader sees in their own language.
+export const STICKERS = ['tomato', 'rose', 'ha', 'what', 'eyes', 'zzz'];
+export const LINES = ['this', 'no', 'wait', 'trust', 'sure', 'lost', 'risky', 'stop'];
+export const MAX_SAY = 60;

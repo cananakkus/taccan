@@ -20,7 +20,7 @@ function setup(seed = 1) {
   const say = (ws, msg) => { const mid = ++id; hub.handle(ws, { id: mid, ...msg }); hub.flush(); return ws.ack(mid); };
   return { hub, clock, say };
 }
-const V = 3;
+const V = 4;
 
 test('solo: one hello deals a 5×5 game with three bots; bots give clues and the guesser plays', () => {
   const { clock, say } = setup();
@@ -90,7 +90,7 @@ test('rooms: invite, seats, shuffle, start with bots, marks with names, rematch 
   assert.ok(joined.ok);
   let s = a.last();
   assert.equal(s.players.length, 2);
-  assert.equal(s.players.find(p => p.name === 'Bo').team, 'blue');
+  assert.deepEqual(s.players.map(p => [p.team, p.role]), [['orange', 'giver'], ['orange', 'guesser']], 'two people sit together against bots');
   assert.equal(say(b, { type: 'start' }).code, 'NOT_HOST');
   assert.equal(say(b, { type: 'settings', settings: { timer: 'off' } }).code, 'NOT_HOST');
   assert.equal(say(b, { type: 'shuffle' }).code, 'NOT_HOST');
@@ -106,7 +106,7 @@ test('rooms: invite, seats, shuffle, start with bots, marks with names, rematch 
   assert.ok(say(a, { type: 'start' }).ok);
   s = a.last();
   assert.equal(s.game.words.length, 25); assert.equal(s.game.timer, 'quick');
-  assert.ok(s.game.remaining > 100000, 'extra time for the first clue');
+  assert.ok(s.game.remaining > 60000, 'extra time for the first clue');
   assert.equal(s.players.length, 5, 'a bot guesser for Blue');
   assert.ok(b.last().game.key, 'the clue giver sees the key'); assert.equal(c.last().game.key, null);
   const room = hub.rooms.get(created.room), lex = lexicon('en');
@@ -115,7 +115,7 @@ test('rooms: invite, seats, shuffle, start with bots, marks with names, rematch 
     const i = room.game.key.findIndex((k, j) => k === team && !room.game.revealed[j]);
     const showing = room.game.words.filter((w, j) => !room.game.revealed[j]);
     const clue = lex.byWord[room.game.words[i]].find(x => !lex.clashes(x, showing)) || 'zebraish';
-    if (!say(ws, { type: 'clue', word: clue, count: 1 }).ok) clock.advance(91000);
+    if (!say(ws, { type: 'clue', word: clue, count: 1 }).ok) clock.advance(76000);
   };
   let sawBoth = false;
   for (let n = 0; n < 500 && a.last().game.phase !== 'over'; n++) {
@@ -128,7 +128,7 @@ test('rooms: invite, seats, shuffle, start with bots, marks with names, rematch 
       say(d, { type: 'mark', tile: open[0] }); say(c, { type: 'mark', tile: open[0] }); say(c, { type: 'mark', tile: open[1] });
       const marks = b.last().marks;
       if (!sawBoth) { assert.deepEqual(marks[open[0]].length, 2); assert.equal(marks[open[1]].length, 1); sawBoth = true; }
-      assert.equal(say(b, { type: 'mark', tile: open[2] }).code, 'NOT_YOUR_TURN', 'clue givers do not mark');
+      assert.equal(say(b, { type: 'mark', tile: open[2] }).code, 'NOT_GUESSER', 'clue givers do not mark');
       say(c, { type: 'mark', tile: open[1] });
       assert.equal(b.last().marks[open[1]], undefined, 'a second tap removes the mark');
       say(d, { type: 'pick', tile: open[0], turn: g.turnNo });
@@ -167,6 +167,7 @@ test('an away guesser: bots take over after the grace time; leaving hands the se
   const a = new FakeSocket(), b = new FakeSocket();
   const created = say(a, { type: 'hello', v: V, create: 'room', settings: { lang: 'tr', timer: 'quick' } });
   say(b, { type: 'hello', v: V, room: created.room });
+  say(b, { type: 'seat', team: 'blue', role: 'guesser' });
   say(a, { type: 'start' });
   hub.detach(b);
   hub.flush();
@@ -220,7 +221,7 @@ test('party: house bots fill a team; the board follows the players\' language; r
   say(b, { type: 'hello', v: V, room: room.code, token: pb.token, lang: 'en' });
   clock.advance(200);
   assert.equal(room.phase, 'playing');
-  assert.equal(room.game.lang, 'en'); assert.equal(room.game.timer, 'quick'); assert.equal(room.game.words.length, 25);
+  assert.equal(room.game.lang, 'en'); assert.equal(room.game.timer, 'normal'); assert.equal(room.game.words.length, 25);
   assert.equal(a.last().room.code, null, 'party rooms hide their code');
   assert.equal(hub.partyResult(room), null);
   assert.deepEqual(hub.partyConnected(room).sort(), ids.slice().sort());
@@ -280,4 +281,99 @@ test('rematch: the last holdout leaving for good starts it too', () => {
   hub.detach(host.ws, true); hub.flush();
   assert.equal(room.phase, 'playing');
   assert.equal(room.players.some(p => p.name === 'Ana'), false);
+});
+
+// ---------- Ten people, and what each of them may see ----------
+function tableOfTen(seed = 11, settings = { lang: 'en', timer: 'off' }) {
+  const env = setup(seed), { hub, say } = env, people = [];
+  let created;
+  for (let i = 0; i < 10; i++) {
+    const ws = new FakeSocket();
+    const ack = say(ws, i ? { type: 'hello', v: V, room: created.room, name: `P${i}`, color: '#ffd23f', lang: 'en' } : { type: 'hello', v: V, create: 'room', settings, name: 'P0', color: '#ffd23f', lang: 'en' });
+    assert.ok(ack.ok, `person ${i + 1} gets in`); created ??= ack; people.push(ws);
+  }
+  const room = hub.rooms.get(created.room), seat = ws => ws.last().players.find(p => p.id === ws.last().you);
+  const of = (team, role) => people.filter(ws => seat(ws).team === team && seat(ws).role === role);
+  return { ...env, people, room, code: created.room, of };
+}
+const ofKind = (room, kind) => room.game.key.map((k, i) => (k === kind && !room.game.revealed[i] ? i : -1)).filter(i => i >= 0);
+
+test('ten people: five a side, ten colours, one clue giver each; the eleventh is told the room is full', () => {
+  const { say, people, room, code, of } = tableOfTen();
+  const s = people[0].last();
+  for (const team of ['orange', 'blue']) { assert.equal(s.players.filter(p => p.team === team).length, 5); assert.equal(of(team, 'giver').length, 1); }
+  assert.equal(new Set(s.players.map(p => p.color)).size, 10);
+  assert.equal(say(new FakeSocket(), { type: 'hello', v: V, room: code, name: 'Late' }).code, 'ROOM_FULL');
+  assert.ok(say(people[0], { type: 'start' }).ok);
+  assert.equal(room.players.length, 10, 'no bot joins a full table');
+  // The clue givers change when the host asks for it.
+  const before = of('orange', 'giver')[0];
+  Object.assign(room.game, { phase: 'over', winner: 'blue', reason: 'found' });
+  clockless(room); assert.ok(say(people[0], { type: 'start', rotate: true }).ok);
+  assert.notEqual(of('orange', 'giver')[0], before); assert.equal(of('orange', 'giver').length, 1);
+});
+const clockless = room => { room.phase = 'over'; };
+
+test('planning is private: the resting team sees its own marks and lines, the other team never does, and they stay for its turn', () => {
+  const { say, people, room, of } = tableOfTen(12);
+  say(people[0], { type: 'start' });
+  const on = room.game.turn, off = on === 'orange' ? 'blue' : 'orange', [giver] = of(on, 'giver'), guessers = of(on, 'guesser'), resting = of(off, 'guesser');
+  assert.ok(say(giver, { type: 'clue', word: 'zebraish', count: 1 }).ok);
+  const tile = ofKind(room, 'neutral')[0], mine = ofKind(room, on)[0];
+  assert.ok(say(resting[0], { type: 'mark', tile }).ok);
+  assert.equal(resting[1].last().marks[tile].length, 1);
+  for (const ws of [...guessers, giver]) assert.equal(ws.last().marks[tile], undefined);
+  say(resting[0], { type: 'look', tile }); say(resting[0], { type: 'say', line: 'this', tile });
+  assert.equal(resting[1].last('look').tile, tile); assert.equal(resting[1].last('say').team, true);
+  assert.equal(guessers[0].last('look'), undefined); assert.equal(guessers[0].last('say'), undefined);
+  // The guessing team's hands are open to everybody.
+  say(guessers[0], { type: 'mark', tile: mine }); say(guessers[0], { type: 'lift', tile: mine, ms: 700 });
+  assert.equal(resting[0].last().marks[mine].length, 1); assert.equal(resting[0].last('lift').tile, mine);
+  assert.equal(say(resting[0], { type: 'lift', tile: mine }).code, 'NOT_YOUR_TURN');
+  assert.ok(say(guessers[1], { type: 'pick', tile: mine }).ok); assert.ok(say(guessers[1], { type: 'pass' }).ok);
+  assert.equal(room.game.turn, off);
+  assert.equal(guessers[0].last().marks[tile], undefined, 'still a plan until the clue is said');
+  assert.ok(say(of(off, 'giver')[0], { type: 'clue', word: 'qwertyish', count: 1 }).ok);
+  assert.equal(guessers[0].last().marks[tile].length, 1, 'the plan is on the table now');
+});
+
+test('a clue written ahead says itself at the turn, stays hidden before, and comes back if its card is gone', () => {
+  const { say, clock, people, room, of } = tableOfTen(13);
+  say(people[0], { type: 'start' });
+  const on = room.game.turn, off = on === 'orange' ? 'blue' : 'orange', [giver] = of(on, 'giver'), [next] = of(off, 'giver'), [g] = of(on, 'guesser'), [r] = of(off, 'guesser');
+  const cards = ofKind(room, off);
+  assert.equal(say(giver, { type: 'ready', word: 'zebraish', count: 1 }).code, 'NOT_NOW', 'on the own turn a clue is said, not kept');
+  assert.equal(say(r, { type: 'ready', word: 'zebraish', count: 1 }).code, 'NOT_GIVER');
+  assert.equal(say(next, { type: 'ready', word: 'two words', count: 1 }).code, 'ONE_WORD');
+  assert.ok(say(next, { type: 'ready', word: 'xylofoon', count: 2, targets: cards.slice(0, 2) }).ok);
+  assert.equal(next.last().ready.mine.word, 'XYLOFOON');
+  for (const ws of people) if (ws !== next) { assert.equal(ws.last().ready[off], true); assert.ok(!/xylofoon/i.test(JSON.stringify(ws.out))); }
+  say(giver, { type: 'clue', word: 'zebraish', count: 1 });
+  say(g, { type: 'pick', tile: ofKind(room, 'neutral')[0] });
+  assert.equal(room.game.turn, off); assert.equal(room.game.phase, 'clue');
+  clock.advance(2000);
+  assert.equal(room.game.phase, 'guess'); assert.equal(g.last().game.clue.word, 'XYLOFOON'); assert.equal(room.game.clue.count, 2);
+  assert.ok(!JSON.stringify(g.out).includes('"targets":['), 'what a clue meant shows only at the end');
+  // The next one points at a card that the other side then turns over.
+  const mine = ofKind(room, on);
+  assert.ok(say(giver, { type: 'ready', word: 'qwertyish', count: 1, targets: [mine[0]] }).ok);
+  say(r, { type: 'pick', tile: mine[0] });
+  clock.advance(2000);
+  assert.equal(room.game.turn, on); assert.equal(room.game.phase, 'clue');
+  assert.equal(giver.last('unready').word.toLowerCase(), 'qwertyish');
+});
+
+test('a clue giver keeps a straight face: no lines, marks or things thrown while the own team guesses', () => {
+  const { say, clock, people, room, of } = tableOfTen(14);
+  say(people[0], { type: 'start' });
+  const on = room.game.turn, off = on === 'orange' ? 'blue' : 'orange', [giver] = of(on, 'giver'), [idle] = of(off, 'giver');
+  say(giver, { type: 'clue', word: 'zebraish', count: 1 });
+  assert.equal(say(giver, { type: 'say', line: 'no' }).code, 'POKER_FACE');
+  assert.equal(say(giver, { type: 'throw', what: 'ha', tile: 1 }).code, 'POKER_FACE');
+  assert.equal(say(giver, { type: 'mark', tile: 1 }).code, 'NOT_GUESSER');
+  say(giver, { type: 'look', tile: 1 }); assert.equal(idle.last('look'), undefined);
+  assert.equal(say(idle, { type: 'say', line: 'no' }).code, 'POKER_FACE');
+  assert.ok(say(idle, { type: 'throw', what: 'tomato', tile: 1 }).ok); assert.equal(giver.last('throw').what, 'tomato');
+  assert.equal(say(idle, { type: 'throw', what: 'tomato', tile: 1 }).code, 'RATE');
+  clock.advance(600); assert.equal(say(idle, { type: 'throw', what: 'brick', tile: 1 }).code, 'UNKNOWN');
 });

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { fold, bases, clash, upper } from '../src/words.js';
 
 // Words that never go on the board: they are the game's own names for teams and cards.
-const EXCLUDE = { tr: ['turuncu', 'mavi', 'tarafsız', 'bomba'], en: ['orange', 'blue', 'neutral', 'bomb'] };
+const EXCLUDE = { tr: ['turuncu', 'mavi', 'tarafsız'], en: ['orange', 'blue', 'neutral'] };
 // Clues bots never give: spy-game vocabulary that belongs to another game's identity, and
 // English words that slipped into the Turkish table.
 const UNSAID = { tr: ['casus', 'ajan', 'suikastçı', 'suikast', 'tetikçi', 'kod', 'şifre', 'zoo', 'popcorn', 'postal', 'browni'], en: ['spy', 'spymaster', 'agent', 'operative', 'assassin', 'codename', 'codenames', 'hitman', 'dr', 'ai', 'et'] };

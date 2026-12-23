@@ -22,15 +22,15 @@ for (const lang of ['tr', 'en']) {
       for (const i of g.words) assert.ok(!clash(c.word, lex.words[i], lang, true), `${c.word} ~ ${lex.words[i]}`);
       assert.equal(c.targets.length, c.count);
       for (const i of c.targets) assert.equal(g.key[i], 'orange');
-      const bomb = g.key.indexOf('bomb');
-      assert.ok(lex.strength(c.word, g.words[bomb]) < 0.3, `${c.word} points at the bomb`);
+      const cat = g.key.indexOf('cat');
+      assert.ok(lex.strength(c.word, g.words[cat]) < 0.3, `${c.word} points at the black cat`);
       assert.ok(lex.understand(c.word), `${c.word} must be readable by bot guessers`);
     }
     assert.ok(missing / (total + missing) < 0.01, `bots found no clue on ${missing} boards`);
     assert.ok(counts / total > 1.2, `bots give too timid clues: ${(counts / total).toFixed(2)}`);
   });
-  test(`${lang}: bot against bot games end, rarely by the bomb, and the clue helps`, () => {
-    const results = { found: 0, gift: 0, bomb: 0 }; let right = 0, picks = 0;
+  test(`${lang}: bot against bot games end, rarely by the black cat, and the clue helps`, () => {
+    const results = { found: 0, gift: 0, cat: 0 }; let right = 0, picks = 0;
     for (let seed = 1; seed <= 150; seed++) {
       const random = seeded(seed * 7);
       const g = G.deal({ lex, seed, first: seed % 2 ? 'orange' : 'blue', now });
@@ -49,7 +49,7 @@ for (const lang of ['tr', 'en']) {
       assert.equal(g.phase, 'over');
       results[g.reason]++;
     }
-    assert.ok(results.bomb <= 15, `the bomb ended ${results.bomb} of 150 games`);
+    assert.ok(results.cat <= 15, `the black cat ended ${results.cat} of 150 games`);
     assert.ok(right / picks > 0.75, `guessers read only ${(100 * right / picks).toFixed(0)}% of clues right`);
   });
   test(`${lang}: a bot guesser never reads the key, and always guesses at least once`, () => {

@@ -1,17 +1,20 @@
 // Rooms: who sits where, the round being played, bots, timers, and what each
 // browser may see. Three kinds of room:
 //  - solo: one person and three bots, dealt at once;
-//  - room: friends through a link (2-8 people), a lobby, bots in empty seats;
+//  - room: friends through a link (2-10 people), a lobby, bots in empty seats;
 //  - party: a Play party match, seated by the party service.
+// Besides the round itself, everybody's hands are on the table: marks, the card a finger is on,
+// a card being lifted, one-line remarks and things thrown. All but the marks are passed on at
+// once and never kept.
 import { randomBytes, randomUUID } from 'node:crypto';
-import { TEAMS, MAX_PLAYERS, MAX_TEAM, PROTOCOL_VERSION, REACTIONS, TIMERS, cleanSettings, cleanName, cleanColor, COLORS, other } from '../src/rules.js';
+import { TEAMS, MAX_PLAYERS, MAX_TEAM, PROTOCOL_VERSION, STICKERS, LINES, MAX_SAY, cleanSettings, cleanName, cleanColor, COLORS, other } from '../src/rules.js';
 import { upper } from '../src/words.js';
 import * as G from './game.js';
 import { lexicon } from './lexicon.js';
 import { chooseClue, chooseGuess, readings } from './bots.js';
 
 // Saved rooms from an older build of the game are not restored.
-const SAVE_VERSION = 3;
+const SAVE_VERSION = 4;
 const ROLES = ['giver', 'guesser'];
 
 const SCALE = Number(process.env.MURMUR_TIME_SCALE || 1);
@@ -22,7 +25,7 @@ export const LIMITS = {
   overIdleMs: 30 * 60000,  // a finished round nobody restarts
   partyStartMs: 25000,     // a party match starts without a member who has not come by then
 };
-const BOT_NAMES = { tr: ['Mırıl', 'Esinti', 'Yankı', 'Pıtırcık', 'Tüy', 'Gölge', 'Şıpşak', 'Kıpır', 'Fıstık', 'Bıcır'], en: ['Echo', 'Breeze', 'Pip', 'Murmel', 'Wisp', 'Feather', 'Shade', 'Rustle', 'Whimsy', 'Nudge'] };
+const BOT_NAMES = { tr: ['Fındık', 'Cıvıl', 'Bıcır', 'Tarçın', 'Pıtır', 'Zeytin', 'Kıpır', 'Susam', 'Leblebi', 'Nohut'], en: ['Pip', 'Biscuit', 'Twig', 'Pepper', 'Olive', 'Crumb', 'Sprout', 'Beaky', 'Mango', 'Dot'] };
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 class Fail extends Error { constructor(code) { super(code); this.code = code; } }
@@ -38,17 +41,17 @@ export class RoomHub {
   code() { let c; do { c = Array.from(randomBytes(5), b => CODE_ALPHABET[b % CODE_ALPHABET.length]).join(''); } while (this.rooms.has(c)); return c; }
   newRoom(mode, settings) {
     const room = { v: SAVE_VERSION, code: this.code(), mode, settings: cleanSettings(settings), players: [], host: null, phase: 'lobby', game: null, round: 0,
-      tally: { orange: 0, blue: 0 }, rematch: new Set(), marks: new Map(), plan: null, rev: 0, createdAt: this.now(), idleSince: this.now(), party: null, seed: null };
+      tally: { orange: 0, blue: 0 }, rematch: new Set(), marks: new Map(), ready: {}, plan: null, rev: 0, createdAt: this.now(), idleSince: this.now(), party: null, seed: null };
     this.rooms.set(room.code, room);
     return room;
   }
   person({ name, color, lang }) {
     return { id: randomUUID(), token: randomBytes(18).toString('base64url'), name: cleanName(name, lang === 'en' ? 'Player' : 'Oyuncu'), color: cleanColor(color),
-      team: null, role: null, bot: false, connected: false, ws: null, awaySince: this.now(), account: null };
+      team: null, role: null, auto: true, bot: false, connected: false, ws: null, awaySince: this.now(), account: null };
   }
   bot(room, team, role, { skill, house = true, id = randomUUID(), name, color } = {}) {
     const names = BOT_NAMES[room.settings.lang], taken = new Set(room.players.map(p => p.name));
-    const bot = { id, token: null, name: name || names.find(n => !taken.has(n)) || `Bot ${room.players.length + 1}`, color: color || COLORS[(room.players.length * 3) % COLORS.length],
+    const bot = { id, token: null, name: name || names.find(n => !taken.has(n)) || `Bot ${room.players.length + 1}`, color: this.freeColor(room, null, color),
       team, role, bot: true, house, skill: skill || room.settings.skill, connected: true, ws: null };
     room.players.push(bot);
     return bot;
@@ -60,12 +63,41 @@ export class RoomHub {
     if (!taken.has(name.toLocaleLowerCase())) return name;
     for (let n = 2; ; n++) { const next = `${[...name].slice(0, 13).join('')} ${n}`; if (!taken.has(next.toLocaleLowerCase())) return next; }
   }
+  // Nor a colour: a taken one becomes the first free one, and a bot gives way to a person.
+  freeColor(room, player, wanted) {
+    const used = c => room.players.some(p => p !== player && !p.out && p.color === c);
+    if (wanted && !used(wanted)) return wanted;
+    if (wanted && player && !player.bot) {
+      const holder = room.players.find(p => p !== player && !p.out && p.color === wanted);
+      if (holder.bot && holder.house) { holder.color = COLORS.find(c => c !== wanted && !used(c)) || holder.color; return wanted; }
+    }
+    return COLORS.find(c => !used(c)) || wanted || COLORS[0];
+  }
   seat(room, team, role) { return room.players.find(p => p.team === team && p.role === role && !p.out); }
   giver(room, team) { return room.players.find(p => p.team === team && p.role === 'giver' && !p.out); }
   guessers(room, team) { return room.players.filter(p => p.team === team && p.role === 'guesser' && !p.out); }
   smallerTeam(room) {
     const n = t => this.humans(room).filter(p => p.team === t).length;
     return n('orange') <= n('blue') ? 'orange' : 'blue';
+  }
+  // Until people choose seats themselves the lobby seats them: two or three together against
+  // bots, from four on two sides. The first of each side gives the clues.
+  autoSeat(room) {
+    const people = this.humans(room);
+    if (room.mode !== 'room' || room.phase !== 'lobby' || people.some(p => !p.auto)) return;
+    people.forEach((p, i) => { p.team = people.length < 4 ? 'orange' : TEAMS[i % 2]; p.role = 'guesser'; });
+    this.autoGivers(room);
+  }
+  autoGivers(room) {
+    for (const team of TEAMS) { const side = this.humans(room).filter(p => p.team === team && !p.out); if (side.length >= 2 && !side.some(p => p.role === 'giver')) side[0].role = 'giver'; }
+  }
+  // Every person who has a teammate gives the clues in turn, round by round.
+  rotate(room) {
+    for (const team of TEAMS) {
+      const side = this.humans(room).filter(p => p.team === team && !p.out); if (side.length < 2) continue;
+      const i = side.findIndex(p => p.role === 'giver');
+      side.forEach(p => { p.role = 'guesser'; }); side[(i + 1) % side.length].role = 'giver';
+    }
   }
 
   // Seats a new person: a lobby or a round in progress makes them a guesser on the team with
@@ -81,8 +113,10 @@ export class RoomHub {
       player.role = 'guesser';
     }
     player.name = this.unique(room, player, player.name);
+    player.color = this.freeColor(room, player, player.color);
     room.players.push(player);
     room.host ??= player.id;
+    this.autoSeat(room);
     return player;
   }
 
@@ -121,7 +155,7 @@ export class RoomHub {
     const first = this.random() < 0.5 ? 'orange' : 'blue';
     room.game = G.deal({ lex: lexicon(room.settings.lang), first, seed: room.seed ?? Math.floor(this.random() * 2 ** 32), timer: room.settings.timer, now });
     room.seed = null;
-    room.phase = 'playing'; room.rematch.clear(); room.marks.clear(); room.plan = null; room.counted = false;
+    room.phase = 'playing'; room.rematch.clear(); room.marks.clear(); room.marksTurn = 1; room.ready = {}; room.plan = null; room.botSaid = null; room.counted = false;
     this.changed(room);
   }
   // Shuffles the people in a lobby into two teams; on a team of two or more the first gives the clues.
@@ -129,7 +163,7 @@ export class RoomHub {
     const people = this.humans(room).filter(p => !p.out);
     for (let i = people.length - 1; i > 0; i--) { const j = Math.floor(this.random() * (i + 1)); [people[i], people[j]] = [people[j], people[i]]; }
     const start = this.random() < 0.5 ? 0 : 1;
-    people.forEach((p, i) => { p.team = TEAMS[(i + start) % 2]; p.role = 'guesser'; });
+    people.forEach((p, i) => { p.team = TEAMS[(i + start) % 2]; p.role = 'guesser'; p.auto = false; });
     for (const team of TEAMS) { const side = people.filter(p => p.team === team); if (side.length >= 2) side[0].role = 'giver'; }
     room.players = room.players.filter(p => !p.bot);
   }
@@ -156,7 +190,7 @@ export class RoomHub {
       player = this.admit(room, this.person(identity));
     }
     if (msg.lang === 'en' || msg.lang === 'tr') player.lang = msg.lang;
-    if (ws.account && !player.account) { player.account = { id: ws.account.id }; player.name = cleanName(ws.account.name, player.name); }
+    if (ws.account && !player.account) { player.account = { id: ws.account.id }; player.name = this.unique(room, player, cleanName(ws.account.name, player.name)); }
     this.bind(room, player, ws);
     return { room, player };
   }
@@ -193,7 +227,7 @@ export class RoomHub {
   remove(room, player) {
     const i = room.players.indexOf(player); if (i < 0) return;
     if (room.phase === 'playing') Object.assign(player, { bot: true, house: true, skill: room.settings.skill, token: null, connected: true, ws: null, account: null });
-    else room.players.splice(i, 1);
+    else { room.players.splice(i, 1); this.autoSeat(room); }
     if (room.host === player.id) room.host = this.humans(room).find(p => p.connected)?.id || this.humans(room)[0]?.id || null;
     if (!this.humans(room).length) this.rooms.delete(room.code);
   }
@@ -225,7 +259,7 @@ export class RoomHub {
     switch (msg.type) {
       case 'identity': {
         if (msg.name !== undefined && !player.account) player.name = this.unique(room, player, cleanName(msg.name, player.name, room.mode === 'party' ? 18 : 16));
-        if (msg.color !== undefined) player.color = cleanColor(msg.color);
+        if (msg.color !== undefined) player.color = this.freeColor(room, player, cleanColor(msg.color));
         break;
       }
       case 'settings': {
@@ -246,6 +280,8 @@ export class RoomHub {
         }
         if (msg.team !== player.team) need(this.humans(room).filter(p => p.team === msg.team).length < MAX_TEAM, 'TEAM_FULL');
         player.team = msg.team; player.role = msg.role;
+        // One choice ends the automatic seating for everybody.
+        for (const p of this.humans(room)) p.auto = false;
         break;
       }
       case 'shuffle': {
@@ -263,6 +299,7 @@ export class RoomHub {
           player.role = msg.role;
           room.players = room.players.filter(p => !(p.bot && p.house));
         }
+        if (msg.rotate === true && room.mode === 'room') this.rotate(room);
         this.start(room);
         return {};
       }
@@ -282,19 +319,25 @@ export class RoomHub {
         need(game && room.phase === 'playing', 'NOT_NOW');
         need(player.role === 'giver' && !player.bot, 'NOT_GIVER');
         need(game.turn === player.team && game.phase === 'clue', 'NOT_YOUR_TURN');
-        const lex = lexicon(game.lang);
-        const word = G.checkClue(game, lex, msg.word, msg.count);
-        // Guessers that are all bots must be able to read the clue.
-        const people = this.guessers(room, player.team).filter(p => !p.bot && p.connected);
-        if (!people.length) need(lex.understand(word), 'UNKNOWN_WORD');
-        G.giveClue(game, { team: player.team, word, count: msg.count, by: player.id, now });
-        room.plan = null;
+        const word = this.clueWord(room, player, msg);
+        G.giveClue(game, { team: player.team, word, count: msg.count, targets: this.targets(game, msg.targets), by: player.id, now });
+        room.ready[player.team] = null; room.plan = null;
+        break;
+      }
+      case 'ready': {
+        // The next clue, written while others play: it is said by itself when the turn comes.
+        need(game && room.phase === 'playing', 'NOT_NOW');
+        need(player.role === 'giver' && !player.bot, 'NOT_GIVER');
+        if (msg.word === null) { room.ready[player.team] = null; break; }
+        need(!(game.turn === player.team && game.phase === 'clue'), 'NOT_NOW');
+        room.ready[player.team] = { word: this.clueWord(room, player, msg), count: msg.count, targets: this.targets(game, msg.targets) };
         break;
       }
       case 'mark': {
-        // A guesser marks (or unmarks) a card for the team to see before anyone reveals it.
-        need(game && room.phase === 'playing' && game.phase === 'guess', 'NOT_NOW');
-        need(player.role === 'guesser' && player.team === game.turn, 'NOT_YOUR_TURN');
+        // A guesser marks (or unmarks) a card. On the team's own turn everyone sees the marks;
+        // before it they are the team's plan, and only the team sees them.
+        need(game && room.phase === 'playing', 'NOT_NOW');
+        need(player.role === 'guesser', 'NOT_GUESSER');
         const tile = msg.tile;
         need(Number.isInteger(tile) && tile >= 0 && tile < game.key.length && !game.revealed[tile], 'NO_TILE');
         const mine = this.marksOf(room, player.id);
@@ -307,7 +350,6 @@ export class RoomHub {
         need(msg.turn === undefined || msg.turn === game.turnNo, 'STALE');
         need(game.turn === player.team, 'NOT_YOUR_TURN');
         G.pick(game, { team: player.team, tile: msg.tile, by: player.id, now });
-        for (const set of room.marks.values()) set.delete(msg.tile);
         room.plan = null;
         this.settle(room);
         break;
@@ -320,10 +362,38 @@ export class RoomHub {
         room.plan = null;
         break;
       }
-      case 'react': {
-        need(REACTIONS.includes(msg.emoji), 'UNKNOWN');
-        const last = player.reactedAt || 0; need(now - last > 700, 'RATE'); player.reactedAt = now;
-        this.broadcast(room, { type: 'react', from: player.id, emoji: msg.emoji });
+      // The hands on the table: passed on at once, never kept.
+      case 'look': {
+        // The card a finger is on. A clue giver's never shows.
+        if (!game || room.phase !== 'playing' || player.role !== 'guesser') return {};
+        const tile = Number.isInteger(msg.tile) && msg.tile >= 0 && msg.tile < game.key.length ? msg.tile : null;
+        this.tell(room, player, { type: 'look', from: player.id, tile }, this.open(room, player));
+        return {};
+      }
+      case 'lift': {
+        // A guesser holds a card, about to turn it over (tile: null puts it down again).
+        need(game && room.phase === 'playing' && game.phase === 'guess', 'NOT_NOW');
+        need(player.role === 'guesser' && game.turn === player.team, 'NOT_YOUR_TURN');
+        const tile = Number.isInteger(msg.tile) && game.key[msg.tile] && !game.revealed[msg.tile] ? msg.tile : null;
+        this.tell(room, player, { type: 'lift', from: player.id, tile, ms: Math.min(3000, Math.max(200, Number(msg.ms) || 800)) }, true);
+        return {};
+      }
+      case 'say': {
+        this.mayTalk(room, player, true);
+        const line = LINES.includes(msg.line) ? msg.line : null, text = line ? null : cleanName(msg.text, '', MAX_SAY);
+        need(line || text, 'UNKNOWN');
+        need(now - (player.saidAt || 0) > 700, 'RATE'); player.saidAt = now;
+        const tile = Number.isInteger(msg.tile) && game?.key[msg.tile] && !game.revealed[msg.tile] ? msg.tile : null;
+        const out = { type: 'say', from: player.id, line, text, tile, team: !this.open(room, player) };
+        this.tell(room, null, out, !out.team, player.team);
+        return {};
+      }
+      case 'throw': {
+        this.mayTalk(room, player, false);
+        need(STICKERS.includes(msg.what), 'UNKNOWN');
+        need(now - (player.threwAt || 0) > 500, 'RATE'); player.threwAt = now;
+        const at = Number.isInteger(msg.tile) && msg.tile >= 0 && msg.tile < 25 ? { tile: msg.tile } : room.players.some(p => p.id === msg.player) ? { player: msg.player } : { clue: true };
+        this.broadcast(room, { type: 'throw', from: player.id, what: msg.what, ...at });
         return {};
       }
       case 'leave': {
@@ -335,6 +405,23 @@ export class RoomHub {
     }
     this.changed(room);
     return {};
+  }
+
+  // A clue must be a word the rules allow, and one the guessers can read when they are all bots.
+  clueWord(room, player, msg) {
+    const game = room.game, lex = lexicon(game.lang), word = G.checkClue(game, lex, msg.word, msg.count);
+    if (!this.guessers(room, player.team).some(p => !p.bot && p.connected)) need(lex.understand(word), 'UNKNOWN_WORD');
+    return word;
+  }
+  targets(game, list) { return Array.isArray(list) ? [...new Set(list)].filter(i => Number.isInteger(i) && game.key[i] && !game.revealed[i]).slice(0, 9) : []; }
+  // Whether everyone sees and hears what this player's side does now: on its own turn, or when
+  // no round is on. While the others play, planning stays in the team.
+  open(room, player) { return room.phase !== 'playing' || room.game.turn === player.team && room.game.phase === 'guess'; }
+  tell(room, except, msg, all, team = except?.team) { for (const p of room.players) if (p.ws && p !== except && (all || p.team === team)) this.send(p.ws, msg); }
+  // The table rule: a clue giver says nothing but the clue, and shows nothing while the team guesses.
+  mayTalk(room, player, words) {
+    if (room.phase !== 'playing' || player.role !== 'giver') return;
+    need(!words && room.game.turn !== player.team, 'POKER_FACE');
   }
 
   // A round that has just ended: count it once. The room's tally (rounds won per team) is its
@@ -371,28 +458,58 @@ export class RoomHub {
     if (G.tick(game, now)) { room.plan = null; this.settle(room); this.changed(room); return; }
     if (game.phase === 'over') { this.settle(room); this.changed(room); return; }
     const team = game.turn;
+    if (game.phase === 'clue' && this.sayReady(room, team, now)) return;
     const actor = game.phase === 'clue' ? this.giverActor(room, team, now) : this.guessActor(room, team, now);
-    if (!actor) { if (game.phase === 'guess') this.botMark(room, team, now); return; }
+    if (!actor) { if (game.phase === 'guess') this.botHelp(room, team, now); return; }
     const key = `${game.turnNo}:${game.phase}:${game.picks}`;
-    if (!room.plan || room.plan.key !== key) {
-      const extra = game.phase === 'clue' ? 2600 + this.random() * 1600 : game.picks === 0 ? 1900 + this.random() * 900 : 1300 + this.random() * 800;
-      room.plan = { key, at: now + ms(extra) };
-      return;
-    }
-    if (now < room.plan.at) return;
-    room.plan = null;
-    const lex = lexicon(game.lang), skill = actor.skill || room.settings.skill;
-    if (game.phase === 'clue') {
-      const choice = chooseClue(game, lex, team, skill, this.random);
-      if (choice) G.giveClue(game, { team, word: choice.word, count: choice.count, by: actor.id, bot: true, now });
-      else G.skipClue(game, now);
-    } else {
-      const move = chooseGuess(game, lex, team, skill, this.random);
-      if (move.tile !== undefined) { G.pick(game, { team, tile: move.tile, by: actor.id, now }); for (const set of room.marks.values()) set.delete(move.tile); }
-      else G.pass(game, { team, now, force: true });
-      this.settle(room);
-    }
+    if (room.plan?.key !== key) { room.plan = { key, steps: game.phase === 'clue' ? this.cluePlan(room, team, actor, now) : this.guessPlan(room, team, actor, now) }; return; }
+    while (room.plan?.key === key && room.plan.steps.length && now >= room.plan.steps[0].at) room.plan.steps.shift().run(this.now());
+  }
+  // A clue written ahead is said a moment after the turn comes, if the board still allows it.
+  sayReady(room, team, now) {
+    const game = room.game, ready = room.ready[team], giver = this.giver(room, team);
+    if (!ready || !giver || giver.bot) return false;
+    if (now - game.phaseAt < ms(1600)) return true;
+    room.ready[team] = null; room.plan = null;
+    // One of its cards has been turned over since: the giver decides again.
+    if (ready.targets.some(i => game.revealed[i])) { this.send(giver.ws, { type: 'unready', word: ready.word, count: ready.count }); this.changed(room); return false; }
+    try { G.giveClue(game, { team, word: ready.word, count: ready.count, targets: ready.targets, by: giver.id, now }); } catch { this.send(giver.ws, { type: 'unready', word: ready.word, count: ready.count }); }
     this.changed(room);
+    return true;
+  }
+  cluePlan(room, team, actor, now) {
+    const game = room.game, lex = lexicon(game.lang), skill = actor.skill || room.settings.skill;
+    return [{ at: now + ms(3000 + this.random() * 2400), run: at => {
+      const choice = chooseClue(game, lex, team, skill, this.random);
+      room.plan = null;
+      if (choice) G.giveClue(game, { team, word: choice.word, count: choice.count, targets: choice.targets, by: actor.id, bot: true, now: at });
+      else G.skipClue(game, at);
+      this.changed(room);
+    } }];
+  }
+  // How a bot guesses: it looks around, marks the card it likes, sometimes picks another one up
+  // first and puts it down again, then holds its card and turns it over.
+  guessPlan(room, team, actor, now) {
+    const game = room.game, lex = lexicon(game.lang), skill = actor.skill || room.settings.skill, random = this.random;
+    const move = chooseGuess(game, lex, team, skill, random), by = actor.id, steps = [];
+    let at = now + ms(game.picks === 0 ? 1500 + random() * 900 : 1300 + random() * 700);
+    const add = (wait, run) => { steps.push({ at, run }); at += ms(wait); };
+    const show = msg => { for (const p of room.players) if (p.ws) this.send(p.ws, { from: by, ...msg }); };
+    if (move.tile === undefined) { add(0, t => { room.plan = null; G.pass(game, { team, now: t, force: true }); this.changed(room); }); return steps; }
+    const second = readings(game, lex, team, skill, random).list.map(x => x[0]).find(i => i !== move.tile);
+    const helper = this.guessers(room, team).find(p => p.bot && p.id !== by);
+    if (second !== undefined) add(500 + random() * 500, () => show({ type: 'look', tile: second }));
+    add(700, () => { if (by) this.marksOf(room, by).add(move.tile); if (helper) this.marksOf(room, helper.id).add(random() < 0.7 || second === undefined ? move.tile : second); this.changed(room); });
+    if (second !== undefined && random() < 0.16) { add(650, () => show({ type: 'lift', tile: second, ms: 900 })); add(450, () => { show({ type: 'lift', tile: null }); if (random() < 0.6) show({ type: 'say', line: 'wait', text: null, tile: second, team: false }); }); }
+    add(750, () => show({ type: 'lift', tile: move.tile, ms: 750 }));
+    add(0, t => { room.plan = null; const kind = G.pick(game, { team, tile: move.tile, by, now: t }); this.settle(room); this.jeer(room, team, kind); this.changed(room); });
+    return steps;
+  }
+  // The other side's bots enjoy a mistake.
+  jeer(room, team, kind) {
+    if (kind === team || kind === 'neutral' || this.random() > 0.5) return;
+    const bots = room.players.filter(p => p.bot && !p.out && p.team !== team), bot = bots[Math.floor(this.random() * bots.length)];
+    if (bot) this.broadcast(room, { type: 'throw', from: bot.id, what: kind === 'cat' ? 'ha' : 'rose', clue: true });
   }
   // Who gives this team's clue now, if a bot does: the bot clue giver, or a stand-in for
   // a person who has been away a while (or forfeited).
@@ -412,31 +529,41 @@ export class RoomHub {
     const away = Math.min(...people.map(p => now - (p.awaySince || now)));
     return away > LIMITS.seatGraceMs ? (bot || { id: people[0].id, skill: room.settings.skill }) : null;
   }
-  // The cards each guesser has marked this turn (marks from an earlier turn are gone).
-  marksOf(room, id) {
-    const turn = room.game?.turnNo;
-    if (room.marksTurn !== turn) { room.marks.clear(); room.marksTurn = turn; }
-    if (!room.marks.has(id)) room.marks.set(id, new Set());
-    return room.marks.get(id);
+  // The cards each guesser has marked. A team's marks go when its turn ends.
+  marksOf(room, id) { if (!room.marks.has(id)) room.marks.set(id, new Set()); return room.marks.get(id); }
+  tidyMarks(room) {
+    const game = room.game; if (!game) return;
+    for (const [id, set] of room.marks) {
+      if (room.marksTurn !== game.turnNo && room.players.find(p => p.id === id)?.team !== game.turn) { room.marks.delete(id); continue; }
+      for (const tile of set) if (game.revealed[tile]) set.delete(tile);
+    }
+    room.marksTurn = game.turnNo;
   }
-  // A bot guesser on a team of people marks its best reading: a hint, not a guess.
-  botMark(room, team, now) {
-    const game = room.game, bots = room.players.filter(p => p.team === team && p.role === 'guesser' && p.bot);
-    if (!bots.length || now - game.phaseAt < ms(2500)) return;
-    const marks = this.marksOf(room, bots[0].id);
-    if (room.botMarked === `${game.turnNo}:${game.picks}`) return;
-    room.botMarked = `${game.turnNo}:${game.picks}`;
-    const { list } = readings(game, lexicon(game.lang), team, bots[0].skill, this.random);
-    marks.clear();
-    if (list.length && list[0][1] >= 0.3) marks.add(list[0][0]);
-    this.changed(room);
+  // Bot guessers beside people: each marks its reading in its own time and says a word now and
+  // then, but turning cards over is for the people.
+  botHelp(room, team, now) {
+    const game = room.game, bots = room.players.filter(p => p.team === team && p.role === 'guesser' && p.bot && !p.out);
+    if (!bots.length) return;
+    const key = `${game.turnNo}:${game.picks}`;
+    if (room.help?.key !== key) room.help = { key, at: bots.map((_, i) => now + ms(2200 + i * 1700 + this.random() * 2200)) };
+    bots.forEach((bot, i) => {
+      if (room.help.at[i] === null || now < room.help.at[i]) return;
+      room.help.at[i] = null;
+      const { list } = readings(game, lexicon(game.lang), team, bot.skill, this.random), marks = this.marksOf(room, bot.id);
+      marks.clear();
+      const need = typeof game.clue.count === 'number' && game.clue.count > 0 ? game.clue.count - game.picks : 1;
+      if (need > 0) for (const [tile, score] of list.slice(0, Math.min(need, 3))) if (score >= 0.3) marks.add(tile);
+      const top = list[0];
+      if (top && marks.size && this.random() < 0.35) this.tell(room, null, { type: 'say', from: bot.id, line: top[1] > 0.75 ? 'sure' : top[1] > 0.5 ? 'this' : 'risky', text: null, tile: top[0], team: false }, true);
+      this.changed(room);
+    });
   }
 
   // ---------- Play party matches ----------
   // Members alternate teams in roster order. On a team with two or more people the first person
   // gives the clues; a person alone on a team guesses and a house bot gives clues for them.
   createParty(payload) {
-    const room = this.newRoom('party', { timer: 'quick', lang: payload.options?.lang === 'en' ? 'en' : 'tr', skill: 'normal' });
+    const room = this.newRoom('party', { timer: 'normal', lang: payload.options?.lang === 'en' ? 'en' : 'tr', skill: 'normal' });
     room.party = { match: payload.id, members: payload.players.map(p => p.id), forfeits: [], createdAt: this.now() };
     payload.players.forEach((m, i) => {
       const team = TEAMS[i % 2];
@@ -502,7 +629,7 @@ export class RoomHub {
 
   // ---------- Saving (only while live) ----------
   capture(room) {
-    return { ...room, v: SAVE_VERSION, rematch: [...room.rematch], marks: [], plan: null, voice: null, dirty: false,
+    return { ...room, v: SAVE_VERSION, rematch: [...room.rematch], marks: [], ready: {}, plan: null, help: null, voice: null, dirty: false,
       players: room.players.map(({ ws, ...p }) => ({ ...p, connected: Boolean(p.bot), awaySince: p.bot ? null : this.now() })) };
   }
   // A room saved by an older build of the game is dropped (returns null).
@@ -519,7 +646,7 @@ export class RoomHub {
   saveAll() { const at = this.now(); return [...this.rooms.values()].filter(r => r.mode !== 'party').map(r => ({ ...this.capture(r), savedAt: at })); }
 
   // ---------- What each browser sees ----------
-  changed(room) { room.rev++; room.dirty = true; this.onChange?.(room); }
+  changed(room) { this.tidyMarks(room); room.rev++; room.dirty = true; this.onChange?.(room); }
   flush() { for (const room of this.rooms.values()) if (room.dirty) { room.dirty = false; for (const p of room.players) if (p.ws) this.push(room, p); } }
   push(room, player) { this.send(player.ws, this.view(room, player)); }
   send(ws, msg) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); }
@@ -531,28 +658,31 @@ export class RoomHub {
     // Clue givers see the key; at the end of a round everyone does.
     const showKey = game && (game.phase === 'over' || (me.role === 'giver' && room.phase === 'playing'));
     const lex = game ? lexicon(game.lang) : null;
-    const marks = {};
-    if (game && game.phase === 'guess' && room.marksTurn === game.turnNo) {
-      for (const [id, tiles] of room.marks) for (const tile of tiles) if (!game.revealed[tile]) (marks[tile] ||= []).push(id);
+    const marks = {}, playing = game && room.phase === 'playing';
+    if (playing) for (const [id, tiles] of room.marks) {
+      const owner = room.players.find(p => p.id === id);
+      if (!owner || !(owner.team === me.team || this.open(room, owner))) continue;
+      for (const tile of tiles) if (!game.revealed[tile]) (marks[tile] ||= []).push(id);
     }
-    const t = TIMERS[game?.timer];
     return {
       type: 'state', rev: room.rev, you: me.id,
       room: { code: room.mode === 'party' ? null : room.code, mode: room.mode, host: room.host, settings: room.settings, phase: room.phase, round: room.round, tally: room.tally, rematch: [...room.rematch] },
       players: room.players.filter(p => !p.out).map(p => ({ id: p.id, name: p.name, color: p.color, team: p.team, role: p.role, bot: p.bot, house: Boolean(p.house), skill: p.bot ? p.skill : undefined, connected: p.connected, account: Boolean(p.account), standIn: Boolean(p.standIn) })),
       game: game && {
         cols: game.cols, lang: game.lang, words: game.words.map(w => lex.display[w]),
-        revealed: game.revealed.map((r, i) => (r ? { kind: game.key[i], by: r.by, team: r.team } : null)),
+        revealed: game.revealed.map((r, i) => (r ? { kind: game.key[i], by: r.by, team: r.team, turnNo: r.turnNo } : null)),
         key: showKey ? game.key : null, first: game.first, turn: game.turn, phase: game.phase, turnNo: game.turnNo,
         clue: game.clue && { word: upper(game.clue.word, game.lang), count: game.clue.count, by: game.clue.by, bot: game.clue.bot },
         guessesLeft: game.guessesLeft, picks: game.picks,
-        log: game.log.map(e => ({ team: e.team, word: e.word ? upper(e.word, game.lang) : null, count: e.count, by: e.by, picks: e.picks, end: e.end || null })),
+        log: game.log.map(e => ({ team: e.team, word: e.word ? upper(e.word, game.lang) : null, count: e.count, by: e.by, turnNo: e.turnNo, picks: e.picks, end: e.end || null, targets: game.phase === 'over' || (me.role === 'giver' && e.team === me.team) ? e.targets || [] : undefined })),
         winner: game.winner, reason: game.reason, timer: game.timer,
         remaining: game.deadline ? Math.max(0, game.deadline - now) : null,
-        span: game.deadline ? game.deadline - game.phaseAt : null,
+        span: game.deadline ? game.span : null,
         left: { orange: G.left(game, 'orange'), blue: G.left(game, 'blue') }, total: { orange: G.total(game, 'orange'), blue: G.total(game, 'blue') },
       },
       marks,
+      // Whose next clue is written already, and the giver's own.
+      ready: playing ? { orange: Boolean(room.ready.orange), blue: Boolean(room.ready.blue), mine: me.role === 'giver' && room.ready[me.team] ? { ...room.ready[me.team], word: upper(room.ready[me.team].word, game.lang) } : null } : null,
       voice: this.voice?.view(room) || null,
     };
   }

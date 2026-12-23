@@ -2,10 +2,10 @@
 // Nothing here knows about sockets, bots or clocks beyond the `now` it is given.
 //
 // The rules: 25 words; the starting team has 9 cards, the other team 8, plus 7 neutral
-// cards and 1 bomb. A clue giver says one word and a number (0-9 or unlimited). The
+// cards and 1 black cat. A clue giver says one word and a number (0-9 or unlimited). The
 // guessers must guess at least once and may guess up to the number plus one (no limit
 // after 0 or unlimited). Their own card: keep going. A neutral card or the other team's
-// card ends the turn (the other team's card counts for that team). The bomb loses the
+// card ends the turn (the other team's card counts for that team). The black cat loses the
 // round for the team that revealed it. A team wins when all its cards are revealed,
 // whoever revealed them.
 import { BOARD, TEAMS, TIMERS, other, validCount, guessLimit } from '../src/rules.js';
@@ -32,12 +32,12 @@ export function deal({ lex, first = 'orange', seed = Date.now(), timer = 'off', 
     if (lex.clashes(lex.words[w], picks, true)) continue;
     picks.push(w);
   }
-  const key = [...Array(BOARD.first).fill(first), ...Array(BOARD.second).fill(other(first)), ...Array(BOARD.neutral).fill('neutral'), ...Array(BOARD.bomb).fill('bomb')];
+  const key = [...Array(BOARD.first).fill(first), ...Array(BOARD.second).fill(other(first)), ...Array(BOARD.neutral).fill('neutral'), ...Array(BOARD.cat).fill('cat')];
   shuffle(key, random);
   const game = {
     lang: lex.lang, cols: BOARD.cols, words: picks, key, first, turn: first, phase: 'clue',
     revealed: key.map(() => null), clue: null, guessesLeft: null, picks: 0, turnNo: 1,
-    log: [], winner: null, reason: null, timer: TIMERS[timer] ? timer : 'off', startedAt: now, phaseAt: now, deadline: null,
+    log: [], winner: null, reason: null, span: null, timer: TIMERS[timer] ? timer : 'off', startedAt: now, phaseAt: now, deadline: null,
   };
   setPhase(game, 'clue', now);
   return game;
@@ -51,8 +51,8 @@ function setPhase(game, phase, now) {
   game.phase = phase; game.phaseAt = now;
   const t = TIMERS[game.timer];
   if (!t || phase === 'over') { game.deadline = null; return; }
-  const secs = phase === 'clue' ? t.clue + (game.turnNo === 1 ? t.first : 0) : t.guess;
-  game.deadline = now + secs * 1000;
+  const secs = phase === 'clue' ? (game.turnNo <= 2 ? t.first : t.clue) : t.guess;
+  game.span = secs * 1000; game.deadline = now + game.span;
 }
 function finish(game, winner, reason, now) {
   game.winner = winner; game.reason = reason; game.clue = null; game.guessesLeft = null; setPhase(game, 'over', now);
@@ -81,13 +81,14 @@ export function checkClue(game, lex, rawWord, count) {
   rule(!lex.clashes(word, showing), 'ON_BOARD');
   return word;
 }
-export function giveClue(game, { team, word, count, by, bot = false, now }) {
+// `targets`: the cards the clue giver has in mind, shown to everyone once the round is over.
+export function giveClue(game, { team, word, count, by, bot = false, targets = [], now }) {
   rule(game.phase === 'clue', 'NOT_NOW');
   rule(game.turn === team, 'NOT_YOUR_TURN');
   rule(validCount(count), 'COUNT');
   game.clue = { word, count, by, bot };
   game.guessesLeft = guessLimit(count); game.picks = 0;
-  game.log.push({ team, word, count, by, bot, turnNo: game.turnNo, picks: [] });
+  game.log.push({ team, word, count, by, bot, turnNo: game.turnNo, picks: [], targets });
   setPhase(game, 'guess', now);
 }
 // Out of time before a clue: the turn passes with nothing said.
@@ -108,11 +109,12 @@ export function pick(game, { team, tile, by, now }) {
   game.log.at(-1)?.picks.push(tile);
   game.picks++;
   if (game.guessesLeft !== null) game.guessesLeft--;
-  if (kind === 'bomb') { endEntry(game, 'bomb'); finish(game, other(team), 'bomb', now); return kind; }
+  if (kind === 'cat') { endEntry(game, 'cat'); finish(game, other(team), 'cat', now); return kind; }
   // A team wins when its last card is revealed, even by the other team.
   if (TEAMS.includes(kind) && left(game, kind) === 0) { endEntry(game, kind === team ? 'won' : 'gift'); finish(game, kind, kind === team ? 'found' : 'gift', now); return kind; }
   if (kind !== team) endTurn(game, now, kind === 'neutral' ? 'neutral' : 'miss');
   else if (game.guessesLeft === 0) endTurn(game, now, 'done');
+  else if (game.deadline) { const more = (TIMERS[game.timer]?.bonus || 0) * 1000; game.deadline += more; game.span = Math.max(game.span, game.deadline - now); }
   return kind;
 }
 const endEntry = (game, why) => { const e = game.log.at(-1); if (e && e.turnNo === game.turnNo) e.end = why; };

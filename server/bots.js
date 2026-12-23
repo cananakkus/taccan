@@ -24,20 +24,20 @@ export function chooseClue(game, lex, team, skill, random = Math.random) {
   if (!own.length) return null;
   const used = game.log.filter(e => e.word).map(e => e.word);
   const showing = open.map(i => game.words[i]);
-  const danger = { [other(team)]: 1, neutral: 0.75, bomb: 1.6 };
+  const danger = { [other(team)]: 1, neutral: 0.75, cat: 1.6 };
   const candidates = new Set();
   for (const i of own) for (const clue of lex.byWord[game.words[i]]) candidates.add(clue);
   let best = null;
   for (const clue of candidates) {
     if (lex.clashes(clue, showing, true) || used.some(u => clash(u, clue, game.lang))) continue;
-    let threat = 0, bomb = 0;
+    let threat = 0, cat = 0;
     for (const i of open) {
       if (game.key[i] === team) continue;
       const s = lex.strength(clue, game.words[i]) * danger[game.key[i]];
-      if (game.key[i] === 'bomb') bomb = s;
+      if (game.key[i] === 'cat') cat = s;
       if (s > threat) threat = s;
     }
-    if (bomb >= 0.3) continue;
+    if (cat >= 0.3) continue;
     const scores = own.map(i => [i, lex.strength(clue, game.words[i])]).sort((a, b) => b[1] - a[1]);
     let count = 0;
     while (count < p.maxCount && count < scores.length && scores[count][1] >= p.target && scores[count][1] - threat >= p.margin) count++;

@@ -10,7 +10,7 @@ import { PartyAdapter } from './party-adapter.js';
 import { createVoice } from './voice.js';
 import { verifyAccountToken, accountActive } from './account.js';
 import { lexicon } from './lexicon.js';
-import { cleanName } from '../src/rules.js';
+import { cleanName, MAX_PLAYERS } from '../src/rules.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const production = process.env.NODE_ENV === 'production';
@@ -29,7 +29,7 @@ if (existsSync(stateFile)) {
 
 let party;
 if (process.env.PARTY_SECRET) {
-  party = new PartyAdapter({ secret: process.env.PARTY_SECRET, file: process.env.PARTY_DATA_FILE || resolve(root, 'data/party.sqlite'),
+  party = new PartyAdapter({ maxPlayers: MAX_PLAYERS, secret: process.env.PARTY_SECRET, file: process.env.PARTY_DATA_FILE || resolve(root, 'data/party.sqlite'),
     create: p => hub.createParty(p), restore: s => hub.restoreParty(s), capture: r => hub.captureParty(r), result: r => hub.partyResult(r),
     connected: r => hub.partyConnected(r), drop: r => hub.rooms.delete(r.code),
     join: (r, id) => { const p = r.players.find(q => q.id === id && !q.bot); if (!p || p.out) throw Error('This seat was forfeited'); return { room: r.code, token: p.token }; },
@@ -105,7 +105,7 @@ wss.on('connection', (ws, req) => {
     if (binary) { hub.error(ws, 'UNKNOWN'); return; }
     let msg; try { msg = JSON.parse(raw); } catch { hub.error(ws, 'UNKNOWN'); return; }
     if (!msg || typeof msg !== 'object' || Array.isArray(msg) || typeof msg.type !== 'string') return;
-    const light = msg.type === 'ping' || msg.type.startsWith('voice:');
+    const light = msg.type === 'ping' || msg.type === 'look' || msg.type === 'lift' || msg.type.startsWith('voice:');
     if (!light && !actions.take()) { hub.send(ws, { type: 'ack', id: msg.id, ok: false, code: 'RATE' }); return; }
     try { if (msg.type === 'account') account(ws, msg); else hub.handle(ws, msg); hub.flush(); }
     catch (error) { console.error('Message failed:', error?.message); hub.error(ws, 'UNKNOWN'); }

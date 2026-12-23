@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../server/game.js';
 import { lexicon } from '../server/lexicon.js';
-import { BOARD, UNLIMITED } from '../src/rules.js';
+import { BOARD, UNLIMITED, TIMERS } from '../src/rules.js';
 import { clash } from '../src/words.js';
 
 const now = 1_000_000;
 for (const lang of ['tr', 'en']) {
   const lex = lexicon(lang);
-  test(`${lang}: deals 25 words with 9 / 8 / 7 neutral / 1 bomb and no clashing words`, () => {
+  test(`${lang}: deals 25 words with 9 / 8 / 7 neutral / 1 black cat and no clashing words`, () => {
     for (let seed = 1; seed <= 200; seed++) {
       const first = seed % 2 ? 'orange' : 'blue';
       const g = G.deal({ lex, first, seed, now });
@@ -17,11 +17,11 @@ for (const lang of ['tr', 'en']) {
       assert.equal(g.first, first); assert.equal(g.turn, first); assert.equal(g.phase, 'clue');
       assert.equal(G.total(g, first), BOARD.first);
       assert.equal(G.total(g, first === 'orange' ? 'blue' : 'orange'), BOARD.second);
-      assert.equal(g.key.filter(k => k === 'bomb').length, 1);
+      assert.equal(g.key.filter(k => k === 'cat').length, 1);
       assert.equal(g.key.filter(k => k === 'neutral').length, 7);
       const words = g.words.map(w => lex.words[w]);
       for (let i = 0; i < words.length; i++) for (let j = i + 1; j < words.length; j++) assert.ok(!clash(words[i], words[j], lang, true), `${words[i]} / ${words[j]}`);
-      for (const w of words) assert.ok(!['turuncu', 'mavi', 'tarafsız', 'bomba', 'orange', 'blue', 'neutral', 'bomb'].includes(w));
+      for (const w of words) assert.ok(!['turuncu', 'mavi', 'tarafsız', 'orange', 'blue', 'neutral'].includes(w));
     }
   });
   test(`${lang}: the same seed deals the same board`, () => {
@@ -94,11 +94,11 @@ test('a neutral card or the other team’s card ends the turn, and theirs counts
   assert.equal(g.turn, 'orange'); assert.equal(g.log[1].end, 'miss');
   assert.equal(G.found(g, 'orange'), 1); assert.equal(G.left(g, 'orange'), 8);
 });
-test('the bomb loses at once for the team that reveals it', () => {
+test('the black cat loses at once for the team that reveals it', () => {
   const g = game();
   G.giveClue(g, { team: 'orange', word: 'xyz', count: 2, by: 'a', now });
-  G.pick(g, { team: 'orange', tile: tiles(g, 'bomb')[0], by: 'p', now });
-  assert.equal(g.phase, 'over'); assert.equal(g.winner, 'blue'); assert.equal(g.reason, 'bomb'); assert.equal(g.log[0].end, 'bomb');
+  G.pick(g, { team: 'orange', tile: tiles(g, 'cat')[0], by: 'p', now });
+  assert.equal(g.phase, 'over'); assert.equal(g.winner, 'blue'); assert.equal(g.reason, 'cat'); assert.equal(g.log[0].end, 'cat');
 });
 test('a team wins when all its cards are revealed, even by the other team', () => {
   const g = game();
@@ -128,14 +128,21 @@ test('ending guessing needs a guess first; the wrong team cannot act', () => {
 test('the clock: extra time for the first clue, then the turn passes', () => {
   const lex = lexicon('tr');
   const g = G.deal({ lex, seed: 3, timer: 'quick', now });
-  assert.equal(g.deadline, now + 120_000);
-  assert.equal(G.tick(g, now + 119_000), false);
-  assert.equal(G.tick(g, now + 120_000), true);
-  assert.equal(g.turn, 'blue'); assert.equal(g.log[0].end, 'time'); assert.equal(g.deadline, now + 120_000 + 90_000);
-  G.giveClue(g, { team: 'blue', word: 'x', count: 1, now: now + 121_000 });
-  assert.equal(g.deadline, now + 121_000 + 60_000);
-  assert.equal(G.tick(g, now + 181_000), true);
+  const { first, clue, guess, bonus } = TIMERS.quick, s = 1000;
+  assert.equal(g.deadline, now + first * s);
+  assert.equal(G.tick(g, now + first * s - 1000), false);
+  assert.equal(G.tick(g, now + first * s), true);
+  assert.equal(g.turn, 'blue'); assert.equal(g.log[0].end, 'time');
+  // The other team's first clue has the longer time too; it has had the first turn to think.
+  let at = now + first * s; assert.equal(g.deadline, at + first * s);
+  at += 1000; G.giveClue(g, { team: 'blue', word: 'x', count: 2, now: at });
+  assert.equal(g.deadline, at + guess * s);
+  // Every right card adds time, never past the full time and one bonus.
+  at += 20_000; G.pick(g, { team: 'blue', tile: tiles(g, 'blue')[0], by: 'p', now: at });
+  assert.ok(g.deadline > at - 20_000 + guess * s && g.deadline <= at + (guess + bonus) * s);
+  assert.equal(G.tick(g, g.deadline), true);
   assert.equal(g.turn, 'orange'); assert.equal(g.phase, 'clue');
+  assert.equal(g.deadline - g.phaseAt, clue * s);
   const off = G.deal({ lex, seed: 3, now });
   assert.equal(off.deadline, null);
 });
