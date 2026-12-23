@@ -7,7 +7,7 @@ are Murmur's own.
 ## Rules
 
 - **Board:** 25 words in a 5×5 grid. The key gives the starting team 9 cards and the other team
-  8; there are 7 **neutral** cards and 1 **bomb**. The starting team is random, and the key
+  8; there are 7 **neutral** cards and 1 **black cat**. The starting team is random, and the key
   shows who starts.
 - **Teams:** **Orange** and **Blue**. Each has one **clue giver** and one or more **guessers**.
   Clue givers see the key; guessers see only the words.
@@ -16,23 +16,26 @@ are Murmur's own.
   tries again (the turn does not end).
 - **Guessing:** the guessers must make at least one guess and may make up to the number plus
   one (no limit after 0 or ∞). After the first guess they may end guessing at any time.
-  Guessers tap cards to mark them (everyone on the team sees whose mark is on which card) and
-  reveal a card with its ✓.
+  A tap marks a card (your bird sits on it); holding a card lifts it for everyone to see and, held
+  to the end, turns it over. Letting go puts it down.
 - **Results:** your own card: keep guessing. A neutral card: the turn ends. The other team's
-  card: the turn ends and the card counts for them. The bomb: the guessing team loses at once.
+  card: the turn ends and the card counts for them. The black cat: the guessing team loses at once.
 - **Win:** a team wins as soon as all its cards are revealed, even when the other team revealed
   some of them. At the end the whole key is shown.
 
 ## Modes
 
+- **While others play:** the resting team marks its own plan, which only that team sees; the resting
+  clue giver writes the next clue, which is said by itself when the turn comes. A clue giver
+  can say or throw nothing while the own team guesses.
 - **Solo:** one tap and you play with three bots, as a guesser (a bot gives you clues) or as the
   clue giver (bot guessers read your clues). Bots play in Turkish and English.
-- **Rooms:** share a link; 2–8 people, no account. In the lobby each player picks a team and a
-  role; bots take the empty seats. The host sets the timer (off, quick or relaxed), the word
-  language and the bot level, and can shuffle the teams. A clue log of every turn, one-tap
-  rematch with the same seats, voice chat.
+- **Rooms:** share a link; 2–10 people, no account. Two or three are seated together against bots,
+  from four on they are split; anyone can change seats, and bots take the empty ones. The host sets the clock (none, quick, normal or relaxed; every right card adds time), the word
+  language and the bot level, and can shuffle the teams. Clues so far for each team, one-tap rematch with the
+  same seats or new clue givers, voice chat.
 - **Play parties:** Murmur is a party game (private `/_party/*` contract, bot seats supported),
-  played with the quick timer.
+  played with the normal clock.
 - Turkish and English throughout; phone first.
 
 ## Run
@@ -55,6 +58,11 @@ Node 22.16 or newer (`node:sqlite`).
 - `server/server.js`: HTTP, the `/ws` socket, the party adapter, account sign-in, voice.
 - `src/`: the page (vanilla JS + Vite). `src/rules.js`, `src/words.js` and `src/i18n.js` are
   shared with the server.
+- `public/art/`: the bird portraits and the cat, cut by `tools/art/cut.py` (how they were made is in
+  `tools/art/prompts.md`). `src/sounds/`: the sounds, built by `tools/sounds/build.py` (sources and
+  licences in `src/sounds/CREDITS.md`). `src/fonts/`: the two typefaces and their licences.
+- `tests/tools/`: people on sockets, a picture of every kind of moment (`look.mjs`) and how long
+  people wait (`waits.mjs`).
 - `tools/lexicon/`: builds the association tables from the native word lists
   (`tools/lexicon/{tr,en}.txt`) with two language models; see the header of `build.mjs`.
 
