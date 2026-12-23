@@ -49,6 +49,8 @@ npm run dev        # http://localhost:3000 (Vite middleware, no build needed)
 npm test           # engine, bots, rooms, party contract, server, network helpers
 npm run build && npm start   # production: serves dist/
 npm run clues -- tr 30 normal   # read 30 bot clues on random boards
+node tests/tools/matches.mjs table         # mistakes, clue numbers and wins of bots at each skill
+node tests/tools/matches.mjs read tr 5     # five whole bot rounds in words
 ```
 
 Node 22.16 or newer (`node:sqlite`).
@@ -56,7 +58,9 @@ Node 22.16 or newer (`node:sqlite`).
 ## Layout
 
 - `server/game.js`: one round as pure state (deal, clue checks, picks, turns, the end).
-- `server/bots.js`: bot clue givers and guessers, reading `lexicon/<lang>.json`.
+- `server/bots.js`: bot clue givers and guessers, reading `lexicon/<lang>.json`. Each bot bends that table
+  a little in its own way for the round, so a stretched clue can be misread; the three skills are the
+  numbers in `SKILL`, held to the ranges in `tests/tools/rounds.mjs`.
 - `server/rooms.js`: solo games, rooms, party matches, seats, clocks, what each player sees.
 - `server/server.js`: HTTP, the `/ws` socket, the party adapter, account sign-in, voice.
 - `server/party.js`: Murmur's side of the party contract and its clean-up; `party-adapter.js` and
@@ -70,7 +74,9 @@ Node 22.16 or newer (`node:sqlite`).
   people wait (`waits.mjs`), whether every word fits (`words.mjs`), turning by touch
   (`hold.mjs`), tables of ten on bad days (`crowd.mjs`), bot rounds by the hundred (`matches.mjs`), frame times (`smooth.mjs`).
 - `tools/lexicon/`: builds the association tables from the native word lists
-  (`tools/lexicon/{tr,en}.txt`) with two language models; see the header of `build.mjs`.
+  (`tools/lexicon/{tr,en}.txt`) with two language models: `build.mjs`, then `common.mjs` (bots
+  only say words everybody knows) and `loose.mjs` (weak links must make sense). Word counts read by `common.mjs`:
+  FrequencyWords by Hermit Dave, from OpenSubtitles 2018, CC BY-SA 4.0; not shipped.
 
 ## Privacy and state
 
