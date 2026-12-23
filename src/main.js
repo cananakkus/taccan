@@ -406,6 +406,7 @@ function fitWords() {
   ruler.font = '400 100px "Murmur Poster"';
   const widths = g.words.map(x => ruler.measureText(x).width / 100 + [...x].length * 0.015), least = w / (Math.max(...widths) * NARROW);
   const tall = Math.min(h * 0.44, least * 1.5, 58);
+  $('board').style.setProperty('--key', `${Math.max(11, Math.min(24, h * 0.23)).toFixed(1)}px`); // the small bird of the key, above the word
   [...cards()].forEach((card, i) => { const fs = Math.min(tall, w / (widths[i] * NARROW)); card.style.setProperty('--fs', fs.toFixed(1)); card.style.setProperty('--sx', Math.min(1, w / (widths[i] * fs)).toFixed(3)); });
 }
 addEventListener('resize', () => { fitWords(); fitFolk(); if (view?.game && screen() === 'game') fitBanner(); });

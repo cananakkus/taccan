@@ -12,12 +12,12 @@ export class Person {
   constructor(url, name, { lang = 'en', color = '#5b8cff' } = {}) { Object.assign(this, { url, name, lang, color, s: null, id: 1, acks: new Map(), heard: [] }); }
   open(hello) {
     return new Promise((res, rej) => {
-      const ws = this.ws = new WebSocket(this.url); ws.on('error', rej);
+      const ws = this.ws = new WebSocket(this.url); ws.on('error', rej); ws.on('close', (code, why) => { this.closed = `${code} ${why}`; for (const [, a] of this.acks) a[1]({ code: `CLOSED ${this.closed}` }); this.acks.clear(); });
       ws.on('open', async () => { try { this.seat = await this.req('hello', { v: PROTOCOL_VERSION, name: this.name, lang: this.lang, color: this.color, ...hello }); res(this.seat); } catch (e) { rej(e); } });
       ws.on('message', raw => { const m = JSON.parse(raw); if (m.type === 'state') this.s = m; else if (m.type === 'ack') { const a = this.acks.get(m.id); this.acks.delete(m.id); a && (m.ok ? a[0](m) : a[1](m)); } else this.heard.push(m); });
     });
   }
-  req(type, p = {}) { const id = this.id++; return new Promise((a, b) => { this.acks.set(id, [a, b]); this.ws.send(JSON.stringify({ type, id, ...p })); }); }
+  req(type, p = {}) { const id = this.id++; return new Promise((a, b) => { if (this.ws.readyState !== 1) { b({ code: 'CLOSED' }); return; } this.acks.set(id, [a, b]); this.ws.send(JSON.stringify({ type, id, ...p })); }); }
   get me() { return this.s?.players.find(p => p.id === this.s.you); }
 }
 // The cards a clue points at, best first.

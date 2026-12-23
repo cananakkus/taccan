@@ -134,8 +134,8 @@ async function play(page, label, { every, limit = 240000 } = {}) {
     // After a move, wait for the server to take it (not just any update, such as a pointer).
     const g = s.game;
     if (moved) await until(page, n => n.game.turnNo !== g.turnNo || n.game.phase !== g.phase || n.game.picks !== g.picks || n.room.round !== s.room.round, 60000, `${label}: the move to land`);
-    else await until(page, n => n.rev !== s.rev, 60000, `${label}: the game to move`).catch(() => {});
-    if (moved) { moves++; await every?.(moves, s); }
+    else await until(page, n => n.rev !== s.rev, 400).catch(() => {}); // or look again: the page may only have been showing an outcome
+    if (moved) { moves++; if (process.env.TRACE) console.log(`  ${label} move ${moves}: turn ${g.turnNo} ${g.phase} ${g.clue?.word || ''}`); await every?.(moves, s); }
   }
   throw Error(`${label}: the round did not end`);
 }
@@ -211,7 +211,8 @@ const scenarios = {
     const invite = await a.inputValue('#inviteUrl');
     await b.goto(invite);
     await until(a, s => s.players.length === 2, 10000, 'the friend');
-    await b.click('button.seat[data-team="blue"][data-role="giver"]');
+    await b.click('button.seat[data-team="blue"][data-role="giver"]'); await sleep(300);
+    await a.click('button.seat[data-team="orange"][data-role="guesser"]'); await sleep(300);
     await until(a, s => s.players.some(p => p.team === 'blue' && p.role === 'giver'), 5000, 'the seat');
     await a.click('.seg[data-key="timer"] button[data-v="quick"]');
     await sleep(400);

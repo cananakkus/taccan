@@ -13,7 +13,7 @@ const line = RTT ? await lagline({ port: PORT + 1, target: PORT, oneWay: [RTT * 
 const cpu = () => { const f = readFileSync(`/proc/${server.pid}/stat`, 'utf8').split(' '); return (Number(f[13]) + Number(f[14])) / 100; }, rss = () => Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${server.pid}/status`, 'utf8'))[1]) / 1024;
 const problems = [], waits = [], pick = list => list[Math.floor(Math.random() * list.length)], base = rss(), c0 = cpu(), t0 = Date.now(); let top = base, bytes = 0, ends = 0, returned = 0, left = 0;
 async function table(n) {
-  const lang = n % 2 ? 'tr' : 'en', people = [], count = p => p.ws.on('message', d => { bytes += d.length; });
+  const lang = n % 2 ? 'tr' : 'en', people = [], count = p => p.ws.on('close', () => { bytes += p.ws._socket?.bytesRead || 0; });
   const add = async hello => { const p = new Person(url, `P${people.length + 1}`, { lang }); await p.open(hello); count(p); people.push(p); return p; };
   const { seat } = await add({ create: 'room', settings: { lang, timer: 'normal' } });
   for (let i = 1; i < 7; i++) await add({ room: seat.room });
@@ -37,12 +37,12 @@ async function table(n) {
       if (step === 25 && round === 2) { const host = people.find(p => p.me?.id === p.s.room.host); host.ws.send(JSON.stringify({ type: 'leave' })); await sleep(80); host.ws.close(1000, 'Left'); people.splice(people.indexOf(host), 1); left++; }
       top = Math.max(top, rss()); await sleep(180);
     }
-    await sleep(RTT * 2 + 400); const live = people.filter(p => p.ws.readyState === 1), a = live[0].s; if (a.game.phase !== 'over') { problems.push(`room ${n} round ${round}: did not end (${a.game.phase}, turn ${a.game.turnNo})`); break; } ends++;
+    for (const p of people) if (p.ws.readyState > 1) problems.push(`room ${n}: ${p.name} was cut off (${p.closed})`); await sleep(RTT * 2 + 400); const live = people.filter(p => p.ws.readyState === 1), a = live[0].s; if (a.game.phase !== 'over') { problems.push(`room ${n} round ${round}: did not end (${a.game.phase}, turn ${a.game.turnNo})`); break; } ends++;
     for (const p of live) if (JSON.stringify(p.s.game.revealed) !== JSON.stringify(a.game.revealed) || p.s.game.winner !== a.game.winner) problems.push(`room ${n} round ${round}: two people see different tables`);
     await late; if (round === 1) { if (live[0].s.players.filter(p => !p.bot).length !== 10) problems.push(`room ${n}: ${live[0].s.players.filter(p => !p.bot).length} people after late joins`); const host = people.find(p => p.me?.id === p.s.room.host); await host.req('start', { rotate: true }).catch(e => problems.push(`room ${n}: rematch ${e.code}`)); }
   }
   if (!people[0].s.players.some(p => p.id === people[0].s.room.host && p.connected && !p.bot)) problems.push(`room ${n}: no host after the host left`);
-  for (const p of people) p.ws.close();
+  for (const p of people) p.ws.close(); await sleep(300);
 }
 await Promise.all(Array.from({ length: ROOMS }, (_, n) => sleep(n * 150).then(() => table(n)).catch(e => problems.push(`room ${n}: ${e.message || e.code}`))));
 const secs = (Date.now() - t0) / 1000, w = waits.sort((a, b) => a - b);
