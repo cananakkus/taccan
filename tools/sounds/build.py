@@ -48,7 +48,7 @@ S = {
     'flip': [level(cut(507214, t, .42, hp=70), -17) for t in (1.6, 2.9, 4.2)],
     'yes': [level(mix(kal(0), kal(7, .07), kal(12, .14), (norm(cut(812036, 0, .28, hp=700)) * .5, .2)), -19), level(mix(kal(2), kal(9, .07), kal(14, .14), (norm(cut(233254, .25, .3, hp=700)) * .5, .2)), -19)],
     'coo': [level(cut(607224, 0, .95, hp=140, lp=3500, fade=.3), -20), level(cut(735366, 0, 1.0, hp=140, lp=3500, fade=.3), -20), level(cut(593598, 1.35, .95, hp=140, lp=3500, fade=.3), -20)],
-    'caw': [level(cut(548100, .17, .6, rate=.86, hp=200, lp=4200, fade=.2), -20), level(cut(611150, 0, .6, hp=200, lp=4200, fade=.15), -20)],
+    'quack': [level(mix((cut(792532, 0, .3, rate=1.0, hp=120, lp=4500, fade=.16), 0), (cut(792532, 0, .6, rate=.92, hp=120, lp=4200, fade=.3), .24)), -21), level(mix((cut(792532, 0, .28, rate=1.08, hp=120, lp=4500, fade=.15), 0), (cut(792532, 0, .28, rate=1.02, hp=120, lp=4500, fade=.15), .19), (cut(792532, 0, .6, rate=.94, hp=120, lp=4200, fade=.3), .4)), -21)],
     # the card slams down, a beat, and one slow low meow
     'cat': [level(mix((norm(cut(507214, 1.6, .5, rate=.55, hp=40, lp=1800, fade=.3)), 0), (norm(cut(759416, 0, 1.25, rate=.56, hp=80, lp=3800, fade=.3)) * 1.1, .32)), -15)],
     'clue': [level(mix((norm(cut(507214, 1.6, .3, hp=90, lp=5000)) * .9, 0), (norm(cut(502659, 0, .3, hp=150, lp=6000)) * .5, .13), kal(-12, .1, dur=.7, db=-2), kal(-5, .2, dur=.9, db=-2)), -21)],

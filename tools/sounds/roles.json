@@ -56,20 +56,6 @@
   ],
   "n": 8
  },
- "caw": {
-  "brief": "One short crow or seagull or parrot squawk: mocking, for a mistake that helps the other team. Close and dry.",
-  "q": [
-   "crow caw single",
-   "raven caw",
-   "parrot squawk",
-   "duck quack single"
-  ],
-  "dur": [
-   0.2,
-   15
-  ],
-  "n": 7
- },
  "cat": {
   "brief": "An angry cat: a yowl or a hiss with a growl, close, dramatic, about a second: the moment the whole game is lost.",
   "q": [
@@ -176,5 +162,19 @@
    8
   ],
   "n": 7
+ },
+ "quack": {
+  "brief": "One or two short, warm, comic duck quacks, like a chuckle at somebody's mistake: nasal but not harsh, close and dry.",
+  "q": [
+   "duck quack single",
+   "duck quack funny",
+   "mallard quack close",
+   "duck laugh"
+  ],
+  "dur": [
+   0.15,
+   12
+  ],
+  "n": 8
  }
 }

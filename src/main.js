@@ -499,7 +499,7 @@ function turnFx(i, g, s) {
   sound.play('flip', { pan, delay: 0.1 });
   setTimeout(() => {
     ring(card); rays(card, r.kind); if (r.kind === 'cat') return;
-    sound.play(own ? 'yes' : r.kind === 'neutral' ? 'coo' : 'caw', { pan, variant: i, rate: own ? 2 ** (Math.min(6, g.picks - 1) / 12) : 1, gain: own && !mine ? 0.55 : 1 });
+    sound.play(own ? 'yes' : r.kind === 'neutral' ? 'coo' : 'quack', { pan, variant: i, rate: own ? 2 ** (Math.min(6, g.picks - 1) / 12) : 1, gain: own && !mine ? 0.55 : 1 });
   }, 400);
   if (TEAMS.includes(r.kind)) {
     trayHold.add(i); const done = () => { trayHold.delete(i); if (view?.game) paintSides(); };

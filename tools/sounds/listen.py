@@ -13,7 +13,7 @@ JOBS = {
  "flip": "the card is turned over",
  "yes": "the card was right: a small reward, rising each time in a row",
  "coo": "the card was neutral: only a pigeon, the turn is over",
- "caw": "the card belongs to the other team: a mocking crow",
+ "quack": "the card belongs to the other team: a duck chuckles at the mistake",
  "cat": "the black cat: your team loses at once, a shock that makes people laugh",
  "clue": "the clue is said: everyone look",
  "turn": "it is your team's turn",
