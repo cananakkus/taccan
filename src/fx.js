@@ -60,9 +60,10 @@ setInterval(() => {
   let words = null;
   for (const el of speaking.values()) if (el.isConnected && !el.classList.contains('bye')) { const l = parseFloat(el.style.left), t = parseFloat(el.style.top); if (!clear(words ||= inPlay(), l, t, l + el.offsetWidth, t + el.offsetHeight)) settle(el, words); }
 }, 200);
+const remarks = but => [...speaking.values()].filter(o => o !== but && o.isConnected).map(o => { const l = parseFloat(o.style.left), t = parseFloat(o.style.top); return { l: l - 3, t: t - 3, r: l + o.offsetWidth + 3, b: t + o.offsetHeight + 3 }; });
 function settle(el, words = inPlay()) {
   const at = centre(el.anchor), avoid = [...words]; let best = null; el.style.left = el.style.top = '0px';
-  for (const other of speaking.values()) if (other !== el && other.isConnected) avoid.push({ l: parseFloat(other.style.left) - 3, t: parseFloat(other.style.top) - 3, r: parseFloat(other.style.left) + other.offsetWidth + 3, b: parseFloat(other.style.top) + other.offsetHeight + 3 });
+  avoid.push(...remarks(el));
   // Broad and low fits between two rows of words where a square bubble would not.
   for (const [wide, small] of [[210, 0], [300, 0], [210, 1], [340, 1]]) {
     el.classList.toggle('small', Boolean(small)); el.style.maxWidth = `${Math.min(wide, innerWidth - 12)}px`;
@@ -79,7 +80,7 @@ function settle(el, words = inPlay()) {
 // A thing thrown from a player at a card, a player or the clue: it flies in an arc, lands and stays a moment.
 export function toss(what, from, to, onHit) {
   if (air.querySelectorAll('.shot').length > 14) return;
-  const a = centre(from), b = centre(to), el = make('shot', STICKER[what]), avoid = inPlay();
+  const a = centre(from), b = centre(to), el = make('shot', STICKER[what]), avoid = [...inPlay(), ...remarks()];
   // It lands off the word: anywhere free on the card, smaller if there is little room.
   let x = b.x, y = b.y, size = 46;
   if (!to.classList.contains('who')) {

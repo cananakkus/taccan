@@ -44,7 +44,7 @@ h1, h2, p, ol { margin: 0; }
 .seg button.on, .seg button[aria-checked=true] { background: var(--ink); color: var(--paper); }
 .seg button:disabled:not(.on) { opacity: .45; } .seg button:disabled { cursor: default; }
 input { border: var(--edge); border-radius: 12px; background: #fff; min-height: 44px; padding: 6px 12px; min-width: 0; }
-input::placeholder { color: #857b80; opacity: 1; }
+input::placeholder { color: #857b80; opacity: 1; } .giving input::placeholder { word-spacing: .34em; }
 .tools { position: absolute; right: 12px; top: 10px; display: flex; gap: 6px; z-index: 6; }
 .tools .round { width: 38px; height: 38px; } .tools .live { background: #4be38a; }
 
