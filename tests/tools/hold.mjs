@@ -2,13 +2,14 @@
 // card down, holding to the end turns it over; swiping over the cards and a second finger turn nothing.
 // Then on a computer: the mouse held, the button, Enter held. Alone against bots. PORT, PLAYWRIGHT as in look.mjs.
 import assert from 'node:assert/strict';
+import { reading } from './people.mjs';
 const { chromium } = await import(process.env.PLAYWRIGHT || 'playwright');
 const b = await chromium.launch(), c = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }), p = await c.newPage(), errors = [];
 p.on('pageerror', e => errors.push(e.message)); const sleep = ms => new Promise(r => setTimeout(r, ms)), st = () => p.evaluate(() => globalThis.__murmur.state());
 await p.goto(`http://127.0.0.1:${process.env.PORT || 3961}/?lang=en`); await p.tap('#playNow');
 const mine = s => s?.game?.phase === 'guess' && s.game.turn === 'orange'; for (let i = 0; i < 300 && !mine(await st()); i++) await sleep(200);
 let s = await st(); assert.ok(mine(s)); await sleep(2000);
-const cdp = await c.newCDPSession(p), open = s.game.revealed.map((r, i) => (r ? -1 : i)).filter(i => i >= 0), [i, j] = open;
+const cdp = await c.newCDPSession(p), [i, j] = reading(s).map(([n]) => n); // the likeliest card, so that the turn goes on
 const at = async k => { const r = await p.locator('#board .card').nth(k).boundingBox(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
 const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts }), cls = k => p.locator('#board .card').nth(k).getAttribute('class');
 let q = await at(i); await touch('touchStart', [q]); await sleep(60); await touch('touchEnd', []); await sleep(400); assert.deepEqual((await st()).marks[i], [s.you]); console.log('tap marks');
