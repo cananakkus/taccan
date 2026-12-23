@@ -37,7 +37,7 @@ async function turnCard(x, i, g, name, doomed) {
   if (!x.page) { x.q.ws.send(JSON.stringify({ type: 'lift', tile: i, ms: 800 })); await sleep(450); if (name) await shot(null, `${name}-lift`); await sleep(400); await x.q.req('pick', { tile: i, turn: g.turnNo }).catch(e => console.log('pick', e.code)); }
   else { const box = await x.page.locator('#board .card').nth(i).boundingBox(); await x.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await x.page.mouse.down(); await sleep(650); if (name && !doomed) await shot(null, `${name}-lift`); await sleep(doomed ? 850 : 1100); await x.page.mouse.up(); }
   if (doomed) { await Promise.all(Object.entries(pages).map(async ([k, q]) => { await q.locator('#catastrophe').waitFor({ state: 'visible', timeout: 4000 }); await sleep(700); await q.screenshot({ path: `${OUT}/${N}-${LANG}-20-cat-${k}.png` }); })); return; }
-  if (name) { await sleep(60); await shot(null, `${name}-turning`); await sleep(620); await shot(null, `${name}-turned`); }
+  if (name) { await sleep(60); await shot(null, `${name}-turning`); await sleep(120); await shot(null, `${name}-moment`); await sleep(420); await shot(null, `${name}-turned`); }
 }
 async function giveClue(x, s, ready) {
   const c = plan(s), ok = { word: c.word, count: c.count, targets: c.targets };

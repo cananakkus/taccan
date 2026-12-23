@@ -9,6 +9,7 @@ import { bird, ICON, KEY, STICKER, portrait } from './art.js';
 import { hover, clearFlyers, speech, toss, rays, makeRoom, resettle, toTray, ring, flock } from './fx.js';
 import { openGameSocket, preopenGameSocket, probeRoutes } from './net-route.js';
 import { watchSocket } from './net-watchdog.js';
+import { NetQuality } from './net-quality.js';
 import { partySeat, partyIdentity } from './party-client.js';
 
 const party = await partySeat('murmur');
@@ -92,6 +93,16 @@ function connect() {
   };
 }
 const dog = watchSocket({ socket: () => socket, active: () => wanted, reconnect: () => connect(), ping: () => send('ping', { t: Date.now() }) });
+// How good the line is: a small ping every two seconds, a figure in the menu, and a mark on the
+// menu button only while the line is bad.
+const quality = new NetQuality(); let slow = false;
+setInterval(() => {
+  if (socket?.readyState !== 1 || document.hidden) return;
+  const p = quality.ping(); if (p) send('ping', { t: p.id });
+  const { rtt } = quality.summary(), now = rtt !== null && rtt > (slow ? 500 : 700);
+  $('menuNet').textContent = rtt === null ? '' : t('line', { ms: rtt }); $('menuNet').classList.toggle('poor', now);
+  if (now !== slow) { slow = now; $('menuButton').classList.toggle('poor', slow); }
+}, 500);
 function hello() {
   const base = { v: PROTOCOL_VERSION, name: identity.name, color: identity.color, lang };
   const body = seat ? { ...base, room: seat.room, token: seat.token } : intent?.create ? { ...base, create: intent.create, settings: intent.settings, role: intent.role } : intent?.join ? { ...base, room: intent.join } : null;
@@ -110,6 +121,7 @@ function hello() {
 function onMessage(msg) {
   if (msg.type === 'ack') { const a = acks.get(msg.id); if (!a) return; acks.delete(msg.id); clearTimeout(a.timer); if (msg.ok) a.resolve(msg); else a.reject(msg); return; }
   if (msg.type === 'state') { receive(msg); return; }
+  if (msg.type === 'pong') { quality.pong(msg.t); return; }
   if (msg.type === 'error') { complain(msg); return; }
   if (msg.type === 'look') { onLook(msg); return; }
   if (msg.type === 'lift') { onLift(msg); return; }
@@ -287,10 +299,10 @@ function who(p, g) {
   const ready = g && p.role === 'giver' && view.ready?.[p.team];
   return `<button class="who${p.connected ? '' : ' off'}${p.id === me?.id ? ' me' : ''}${acting ? ' acting' : ''}${voice?.speaking.has(p.id) ? ' speaking' : ''}" data-p="${esc(p.id)}" title="${esc(p.name)}: ${esc(t(p.role === 'giver' ? 'giver' : 'guesser'))}${p.connected ? '' : `, ${esc(t('away'))}`}">${bird(p, lang)}<span>${esc(p.name)}</span>${p.role === 'giver' ? `<i class="job">${ICON.giver}</i>` : ''}${ready ? `<em class="set">${esc(t('clueReady'))}</em>` : ''}</button>`;
 }
-function cluesHtml(team) {
+function cluesHtml(team, bare = false) {
   const g = view.game, list = g.log.map((e, k) => ({ ...e, k })).filter(e => e.team === team);
   if (!list.length) return `<h4>${esc(t('noClues'))}</h4>`;
-  return `<h4>${esc(t('cluesSoFar'))}</h4>${list.reverse().map(e => {
+  return `${bare ? '' : `<h4>${esc(t('cluesSoFar'))}</h4>`}${list.reverse().map(e => {
     if (!e.word) return `<div class="clue-line done"><small>${esc(t('noClue'))}</small></div>`;
     const found = e.picks.filter(i => g.revealed[i]?.kind === team).length, n = typeof e.count === 'number' ? e.count : found;
     const meant = g.phase === 'over' && e.targets?.length ? `<small>${esc(t('meant', { words: e.targets.map(i => g.words[i]).join(', ') }))}</small>` : '';
@@ -300,7 +312,7 @@ function cluesHtml(team) {
 // Pressing a clue shows which cards it turned (and, once the round is over, which it meant).
 let lit = null;
 function onClueLine(e) { const b = e.target.closest('.clue-line[data-k]'); if (!b) return; const k = Number(b.dataset.k); lit = lit === k ? null : k; paintSides(); paintBoard(); if (!$('cluesSheet').hidden) $('cluesSheet').hidden = true; }
-function paintClues() { for (const team of TEAMS) html($('cluesSheet').querySelector(`.clues.${team}`), `<h4>${esc(t(team))}</h4>${cluesHtml(team)}`); }
+function paintClues() { for (const team of TEAMS) html($('cluesSheet').querySelector(`.clues.${team}`), `<h4>${esc(t(team))}</h4>${cluesHtml(team, true)}`); }
 $('cluesSheet').addEventListener('click', e => { if (e.target === $('cluesSheet')) $('cluesSheet').hidden = true; else onClueLine(e); });
 $('closeClues').onclick = () => { $('cluesSheet').hidden = true; };
 for (const id of ['sideOrange', 'sideBlue']) $(id).addEventListener('click', e => {
@@ -529,7 +541,7 @@ function paintDock() {
   // The line that says what to do, and the buttons beside it.
   const can = guessing() && !held, row = $('guessRow'), touchy = touch.matches; let hint = '';
   if (armed) hint = t('throwHint');
-  else if (over) hint = '';
+  else if (over || (held && g.turn === me?.team)) hint = '';
   else if (giver) hint = g.turn === me.team ? (g.phase === 'clue' ? t('clueHint') : t('pokerFace')) : armedClue ? '' : t('aheadHint');
   else if (can) hint = g.picks === 0 ? t(touchy ? 'holdHint' : 'holdHintMouse') : g.guessesLeft === null ? t('anyPicks') : g.guessesLeft === 1 ? t('lastPick') : t('morePicks', { n: g.guessesLeft });
   else { const open = me && openClue(g, me.team); hint = open ? t(open.n === 1 ? 'planOpen1' : 'planOpen', open) : t(g.turn === me?.team ? 'planWait' : 'planHint'); }

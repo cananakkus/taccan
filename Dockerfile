@@ -13,6 +13,7 @@ WORKDIR /app
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 STATE_FILE=/data/rooms.json PARTY_DATA_FILE=/data/party.sqlite
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
+COPY transport.js party-adapter.js ./
 COPY server/ server/
 COPY src/rules.js src/words.js src/
 COPY lexicon/ lexicon/

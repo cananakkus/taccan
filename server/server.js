@@ -5,8 +5,8 @@ import { resolve, extname, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { RoomHub } from './rooms.js';
-import { TokenBucket } from './transport.js';
-import { PartyAdapter } from './party-adapter.js';
+import { TokenBucket } from '../transport.js';
+import { MurmurParty } from './party.js';
 import { createVoice } from './voice.js';
 import { verifyAccountToken, accountActive } from './account.js';
 import { lexicon } from './lexicon.js';
@@ -29,7 +29,7 @@ if (existsSync(stateFile)) {
 
 let party;
 if (process.env.PARTY_SECRET) {
-  party = new PartyAdapter({ maxPlayers: MAX_PLAYERS, secret: process.env.PARTY_SECRET, file: process.env.PARTY_DATA_FILE || resolve(root, 'data/party.sqlite'),
+  party = new MurmurParty({ maxPlayers: MAX_PLAYERS, secret: process.env.PARTY_SECRET, file: process.env.PARTY_DATA_FILE || resolve(root, 'data/party.sqlite'),
     create: p => hub.createParty(p), restore: s => hub.restoreParty(s), capture: r => hub.captureParty(r), result: r => hub.partyResult(r),
     connected: r => hub.partyConnected(r), drop: r => hub.rooms.delete(r.code),
     join: (r, id) => { const p = r.players.find(q => q.id === id && !q.bot); if (!p || p.out) throw Error('This seat was forfeited'); return { room: r.code, token: p.token }; },
