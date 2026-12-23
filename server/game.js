@@ -8,7 +8,7 @@
 // card ends the turn (the other team's card counts for that team). The black cat loses the
 // round for the team that revealed it. A team wins when all its cards are revealed,
 // whoever revealed them.
-import { BOARD, TEAMS, TIMERS, other, validCount, guessLimit } from '../src/rules.js';
+import { BOARD, TEAMS, TIMERS, clockOf, other, validCount, guessLimit } from '../src/rules.js';
 import { fold, isWord } from '../src/words.js';
 
 export class RuleError extends Error { constructor(code) { super(code); this.code = code; } }
@@ -22,8 +22,8 @@ export function rng(seed) {
 const shuffle = (list, random) => { for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; } return list; };
 
 // lex: the language's Lexicon. first: the team that starts (it has one card more).
-// timer: a key of TIMERS.
-export function deal({ lex, first = 'orange', seed = Date.now(), timer = 'off', now = Date.now() }) {
+// timer: a key of TIMERS. people: how many play (the clocks depend on it).
+export function deal({ lex, first = 'orange', seed = Date.now(), timer = 'off', people = 1, now = Date.now() }) {
   const random = rng(seed), count = BOARD.cols * BOARD.rows;
   // Draw words that do not clash with each other (no KEDİ next to KEDİLER).
   const picks = [];
@@ -37,7 +37,7 @@ export function deal({ lex, first = 'orange', seed = Date.now(), timer = 'off', 
   const game = {
     lang: lex.lang, cols: BOARD.cols, words: picks, key, first, turn: first, phase: 'clue',
     revealed: key.map(() => null), clue: null, guessesLeft: null, picks: 0, turnNo: 1,
-    log: [], winner: null, reason: null, span: null, timer: TIMERS[timer] ? timer : 'off', startedAt: now, phaseAt: now, deadline: null,
+    log: [], winner: null, reason: null, span: null, timer: TIMERS[timer] ? timer : 'off', clock: clockOf(timer, people), startedAt: now, phaseAt: now, deadline: null,
   };
   setPhase(game, 'clue', now);
   return game;
@@ -49,7 +49,7 @@ export const found = (game, team) => total(game, team) - left(game, team);
 
 function setPhase(game, phase, now) {
   game.phase = phase; game.phaseAt = now;
-  const t = TIMERS[game.timer];
+  const t = game.clock;
   if (!t || phase === 'over') { game.deadline = null; return; }
   const secs = phase === 'clue' ? (game.turnNo <= 2 ? t.first : t.clue) : t.guess;
   game.span = secs * 1000; game.deadline = now + game.span;
@@ -114,7 +114,7 @@ export function pick(game, { team, tile, by, now }) {
   if (TEAMS.includes(kind) && left(game, kind) === 0) { endEntry(game, kind === team ? 'won' : 'gift'); finish(game, kind, kind === team ? 'found' : 'gift', now); return kind; }
   if (kind !== team) endTurn(game, now, kind === 'neutral' ? 'neutral' : 'miss');
   else if (game.guessesLeft === 0) endTurn(game, now, 'done');
-  else if (game.deadline) { const more = (TIMERS[game.timer]?.bonus || 0) * 1000; game.deadline += more; game.span = Math.max(game.span, game.deadline - now); }
+  else if (game.deadline) { const more = (game.clock?.bonus || 0) * 1000; game.deadline += more; game.span = Math.max(game.span, game.deadline - now); }
   return kind;
 }
 const endEntry = (game, why) => { const e = game.log.at(-1); if (e && e.turnNo === game.turnNo) e.end = why; };

@@ -377,3 +377,75 @@ test('a clue giver keeps a straight face: no lines, marks or things thrown while
   assert.equal(say(idle, { type: 'throw', what: 'tomato', tile: 1 }).code, 'RATE');
   clock.advance(600); assert.equal(say(idle, { type: 'throw', what: 'brick', tile: 1 }).code, 'UNKNOWN');
 });
+
+test('clocks: six people or more play on shorter ones, and the settings of a round never change under it', () => {
+  const { say } = setup(9), a = new FakeSocket();
+  const { room } = say(a, { type: 'hello', v: V, create: 'room', settings: { lang: 'en', timer: 'normal' }, name: 'A', lang: 'en' });
+  const more = n => { for (let i = 0; i < n; i++) say(new FakeSocket(), { type: 'hello', v: V, room, name: `P${i}`, lang: 'en' }); };
+  more(4); assert.ok(say(a, { type: 'start' }).ok); assert.equal(a.last().game.clock.clue, 60);
+  more(1); assert.equal(a.last().game.clock.clue, 60, 'the round goes on as it started');
+  const big = setup(10), b = new FakeSocket(), made = big.say(b, { type: 'hello', v: V, create: 'room', settings: { lang: 'en', timer: 'normal' }, name: 'A', lang: 'en' });
+  for (let i = 0; i < 5; i++) big.say(new FakeSocket(), { type: 'hello', v: V, room: made.room, name: `P${i}`, lang: 'en' });
+  assert.ok(big.say(b, { type: 'start' }).ok); assert.equal(b.last().game.clock.clue, 45); assert.ok(b.last().game.remaining <= 70000);
+});
+
+test('handing over the clues: the clue giver or the host may, others may not, and a side never has two', () => {
+  const { say } = setup(11), all = Array.from({ length: 10 }, () => new FakeSocket());
+  const { room } = say(all[0], { type: 'hello', v: V, create: 'room', settings: { lang: 'tr' }, name: 'P0', lang: 'tr' });
+  for (let i = 1; i < 10; i++) say(all[i], { type: 'hello', v: V, room, name: `P${i}`, lang: 'tr' });
+  const of = ws => ws.last().players.find(p => p.id === ws.last().you), team = t => all[0].last().players.filter(p => p.team === t);
+  const blue = all.filter(ws => of(ws).team === 'blue'), giver = blue.find(ws => of(ws).role === 'giver'), [x, y] = blue.filter(ws => ws !== giver && ws !== all[0]);
+  assert.equal(say(x, { type: 'seat', player: of(y).id }).code, 'NOT_HOST');
+  assert.ok(say(giver, { type: 'seat', player: of(y).id }).ok); assert.equal(of(y).role, 'giver'); assert.equal(of(giver).role, 'guesser');
+  assert.ok(say(all[0], { type: 'seat', player: of(x).id }).ok);
+  assert.equal(say(all[0], { type: 'seat', player: 'nobody' }).code, 'UNKNOWN');
+  for (const t of ['orange', 'blue']) { assert.equal(team(t).length, 5); assert.equal(team(t).filter(p => p.role === 'giver').length, 1); }
+});
+
+test('a card marked while the others played, and right in the own turn, names who saw it', () => {
+  const { hub, clock, say } = setup(12), all = Array.from({ length: 6 }, () => new FakeSocket());
+  const { room: code } = say(all[0], { type: 'hello', v: V, create: 'room', settings: { lang: 'en', timer: 'off' }, name: 'P0', lang: 'en' });
+  for (let i = 1; i < 6; i++) say(all[i], { type: 'hello', v: V, room: code, name: `P${i}`, lang: 'en' });
+  say(all[0], { type: 'start' }); clock.advance(100);
+  const room = hub.rooms.get(code), g = room.game, first = g.turn, later = first === 'orange' ? 'blue' : 'orange', of = ws => ws.last().players.find(p => p.id === ws.last().you);
+  const seat = (team, role) => all.find(ws => of(ws).team === team && of(ws).role === role), card = k => g.key.findIndex((x, i) => x === k && !g.revealed[i]);
+  const seer = seat(later, 'guesser'), right = card(later);
+  assert.ok(say(seer, { type: 'mark', tile: right }).ok);
+  assert.ok(say(seat(first, 'giver'), { type: 'clue', word: 'whatever', count: 1 }).ok); assert.ok(say(seat(first, 'guesser'), { type: 'pick', tile: card('neutral'), turn: g.turnNo }).ok);
+  assert.ok(say(seat(later, 'giver'), { type: 'clue', word: 'something', count: 1 }).ok); assert.ok(say(seer, { type: 'pick', tile: right, turn: g.turnNo }).ok);
+  assert.deepEqual(seer.last().game.revealed[right].planned, [of(seer).id]);
+  // Marked only in the own turn: nobody foresaw it.
+  const next = card(later); say(seer, { type: 'mark', tile: next }); assert.ok(say(seer, { type: 'pick', tile: next, turn: g.turnNo }).ok);
+  assert.equal(seer.last().game.revealed[next].planned, undefined);
+});
+
+test('party: two people share a side against bots; ten play five a side', () => {
+  const { hub } = setup(13), id = n => `${String(n).repeat(8)}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`, people = n => Array.from({ length: n }, (_, i) => ({ id: id(i), name: `P${i}`, color: '#ffd23f', locale: 'tr' }));
+  const two = hub.createParty({ id: id('a'), players: people(2) }), ten = hub.createParty({ id: id('b'), players: people(10) });
+  const own = two.players.filter(p => !p.house); assert.equal(own.length, 2); assert.equal(own[0].team, own[1].team); assert.deepEqual(own.map(p => p.role).sort(), ['giver', 'guesser']);
+  // Won: both. Lost to the bots: a draw between the two, which Play can count.
+  for (const [winner, wins, draw] of [['orange', 2, false], ['blue', 0, true]]) { hub.start(two); two.game.phase = 'over'; two.game.winner = winner; two.game.reason = 'found'; const r = hub.partyResult(two); assert.equal(r.winners.length, wins); assert.equal(r.draw, draw); two.phase = 'lobby'; }
+  for (const t of ['orange', 'blue']) { const side = ten.players.filter(p => p.team === t); assert.equal(side.length, 5); assert.equal(side.filter(p => p.role === 'giver').length, 1); }
+  assert.equal(new Set(ten.players.map(p => p.color)).size, 10);
+});
+
+test('fuzz: thousands of random messages of every kind from ten seats never break the room', () => {
+  const { hub, clock, say } = setup(14), random = rng(99), all = Array.from({ length: 10 }, () => new FakeSocket()), any = list => list[Math.floor(random() * list.length)];
+  const { room: code } = say(all[0], { type: 'hello', v: V, create: 'room', settings: { lang: 'en', timer: 'quick' }, name: 'P0', lang: 'en' });
+  const tokens = [say(all[0], { type: 'ping' }) && null];
+  for (let i = 1; i < 10; i++) tokens[i] = say(all[i], { type: 'hello', v: V, room: code, name: `P${i}`, lang: 'en' }).token;
+  const junk = () => any([undefined, null, -1, 0, 1, 7, 24, 25, 3.5, NaN, 1e99, '', 'x', 'OCEAN', 'a b', '<b>', '__proto__', 'inf', true, [], {}, [1, 2], { tile: 1 }, 'z'.repeat(5000), '🐦', all[0].last()?.players[0]?.id]);
+  const types = ['hello', 'seat', 'settings', 'shuffle', 'start', 'lobby', 'rematch', 'clue', 'ready', 'mark', 'pick', 'pass', 'look', 'lift', 'say', 'throw', 'identity', 'ping', 'account', 'nonsense', 'constructor'];
+  const keys = ['team', 'role', 'tile', 'on', 'word', 'count', 'targets', 'turn', 'text', 'line', 'what', 'player', 'clue', 'settings', 'name', 'color', 'ms', 'rotate', 'skill', 'timer'];
+  let over = 0;
+  for (let n = 0; n < 12000; n++) {
+    const ws = any(all), msg = { type: any(types) }; for (let k = 0; k < 4; k++) msg[any(keys)] = junk();
+    if (msg.type === 'hello' || (msg.type === 'lobby' && random() < 0.95)) continue;   // back to the lobby now and then only, so rounds can end
+    const g = ws.last().game; if (g && random() < 0.4) { msg.type = any(['pick', 'pick', 'clue', 'mark', 'ready', 'pass']); msg.turn = g.turnNo; msg.tile = Math.floor(random() * 25); msg.count = 1; msg.word = any(['ocean', 'music', 'food', 'king']); }
+    say(ws, msg); if (n % 5 === 0) clock.advance(700);
+    const room = hub.rooms.get(code); assert.ok(room, 'the room lives'); if (room.phase === 'over') over++;
+    for (const team of ['orange', 'blue']) { assert.ok(room.players.filter(p => p.team === team).length <= 5); assert.ok(room.players.filter(p => p.team === team && p.role === 'giver').length <= 1); }
+    if (n % 200 === 0) for (const w of all) { const s = w.last(), me = s.players.find(p => p.id === s.you); if (s.game && s.game.phase !== 'over' && s.room.phase === 'playing' && me.role !== 'giver') assert.equal(s.game.key, null); w.out = [s]; }
+  }
+  assert.ok(over > 0, 'rounds were played to the end meanwhile');
+});

@@ -153,9 +153,9 @@ export class RoomHub {
     room.round++;
     // The starting team is drawn at random every round; the key shows it.
     const first = this.random() < 0.5 ? 'orange' : 'blue';
-    room.game = G.deal({ lex: lexicon(room.settings.lang), first, seed: room.seed ?? Math.floor(this.random() * 2 ** 32), timer: room.settings.timer, now });
+    room.game = G.deal({ lex: lexicon(room.settings.lang), first, seed: room.seed ?? Math.floor(this.random() * 2 ** 32), timer: room.settings.timer, people: this.humans(room).filter(p => !p.out).length, now });
     room.seed = null;
-    room.phase = 'playing'; room.rematch.clear(); room.marks.clear(); room.marksTurn = 1; room.ready = {}; room.plan = null; room.botSaid = null; room.counted = false;
+    room.phase = 'playing'; room.rematch.clear(); room.marks.clear(); room.marksTurn = 1; room.ready = {}; room.plan = null; room.planned = {}; room.rest = null; room.counted = false;
     this.changed(room);
   }
   // Shuffles the people in a lobby into two teams; on a team of two or more the first gives the clues.
@@ -272,6 +272,15 @@ export class RoomHub {
       case 'seat': {
         need(room.mode === 'room', 'PARTY');
         need(room.phase !== 'playing', 'NOT_NOW');
+        if (msg.player) {
+          // The clue giver of a side (or the host) hands the clues to somebody else on it.
+          const next = this.humans(room).find(p => p.id === msg.player), now = next && this.giver(room, next.team);
+          need(next, 'UNKNOWN'); need(host || now === player || next === player && !now, 'NOT_HOST');
+          if (now && !now.bot) now.role = 'guesser'; else if (now) room.players.splice(room.players.indexOf(now), 1);
+          next.role = 'giver';
+          for (const p of this.humans(room)) p.auto = false;
+          break;
+        }
         need(TEAMS.includes(msg.team) && ROLES.includes(msg.role), 'UNKNOWN');
         const there = this.seat(room, msg.team, 'giver');
         if (msg.role === 'giver' && there && there !== player) {
@@ -321,7 +330,7 @@ export class RoomHub {
         need(game.turn === player.team && game.phase === 'clue', 'NOT_YOUR_TURN');
         const word = this.clueWord(room, player, msg);
         G.giveClue(game, { team: player.team, word, count: msg.count, targets: this.targets(game, msg.targets), by: player.id, now });
-        room.ready[player.team] = null; room.plan = null;
+        room.ready[player.team] = null; room.plan = null; this.keepPlans(room);
         break;
       }
       case 'ready': {
@@ -349,7 +358,7 @@ export class RoomHub {
         need(player.role === 'guesser', 'NOT_GUESSER');
         need(msg.turn === undefined || msg.turn === game.turnNo, 'STALE');
         need(game.turn === player.team, 'NOT_YOUR_TURN');
-        G.pick(game, { team: player.team, tile: msg.tile, by: player.id, now });
+        this.credit(room, msg.tile, G.pick(game, { team: player.team, tile: msg.tile, by: player.id, now }));
         room.plan = null;
         this.settle(room);
         break;
@@ -458,6 +467,7 @@ export class RoomHub {
     if (G.tick(game, now)) { room.plan = null; this.settle(room); this.changed(room); return; }
     if (game.phase === 'over') { this.settle(room); this.changed(room); return; }
     const team = game.turn;
+    this.botRest(room, other(team), now);
     if (game.phase === 'clue' && this.sayReady(room, team, now)) return;
     const actor = game.phase === 'clue' ? this.giverActor(room, team, now) : this.guessActor(room, team, now);
     if (!actor) { if (game.phase === 'guess') this.botHelp(room, team, now); return; }
@@ -469,11 +479,11 @@ export class RoomHub {
   sayReady(room, team, now) {
     const game = room.game, ready = room.ready[team], giver = this.giver(room, team);
     if (!ready || !giver || giver.bot) return false;
-    if (now - game.phaseAt < ms(1600)) return true;
+    if (now - game.phaseAt < ms(900)) return true;
     room.ready[team] = null; room.plan = null;
     // One of its cards has been turned over since: the giver decides again.
     if (ready.targets.some(i => game.revealed[i])) { this.send(giver.ws, { type: 'unready', word: ready.word, count: ready.count }); this.changed(room); return false; }
-    try { G.giveClue(game, { team, word: ready.word, count: ready.count, targets: ready.targets, by: giver.id, now }); } catch { this.send(giver.ws, { type: 'unready', word: ready.word, count: ready.count }); }
+    try { G.giveClue(game, { team, word: ready.word, count: ready.count, targets: ready.targets, by: giver.id, now }); this.keepPlans(room); } catch { this.send(giver.ws, { type: 'unready', word: ready.word, count: ready.count }); }
     this.changed(room);
     return true;
   }
@@ -482,7 +492,7 @@ export class RoomHub {
     return [{ at: now + ms(3000 + this.random() * 2400), run: at => {
       const choice = chooseClue(game, lex, team, skill, this.random);
       room.plan = null;
-      if (choice) G.giveClue(game, { team, word: choice.word, count: choice.count, targets: choice.targets, by: actor.id, bot: true, now: at });
+      if (choice) G.giveClue(game, { team, word: choice.word, count: choice.count, targets: choice.targets, by: actor.id, bot: true, now: at }), this.keepPlans(room);
       else G.skipClue(game, at);
       this.changed(room);
     } }];
@@ -502,7 +512,7 @@ export class RoomHub {
     add(700, () => { if (by) this.marksOf(room, by).add(move.tile); if (helper) this.marksOf(room, helper.id).add(random() < 0.7 || second === undefined ? move.tile : second); this.changed(room); });
     if (second !== undefined && random() < 0.16) { add(650, () => show({ type: 'lift', tile: second, ms: 900 })); add(450, () => { show({ type: 'lift', tile: null }); if (random() < 0.6) show({ type: 'say', line: 'wait', text: null, tile: second, team: false }); }); }
     add(750, () => show({ type: 'lift', tile: move.tile, ms: 750 }));
-    add(0, t => { room.plan = null; const kind = G.pick(game, { team, tile: move.tile, by, now: t }); this.settle(room); this.jeer(room, team, kind); this.changed(room); });
+    add(0, t => { room.plan = null; const kind = G.pick(game, { team, tile: move.tile, by, now: t }); this.credit(room, move.tile, kind); this.settle(room); this.jeer(room, team, kind); this.changed(room); });
     return steps;
   }
   // The other side's bots enjoy a mistake.
@@ -529,6 +539,19 @@ export class RoomHub {
     const away = Math.min(...people.map(p => now - (p.awaySince || now)));
     return away > LIMITS.seatGraceMs ? (bot || { id: people[0].id, skill: room.settings.skill }) : null;
   }
+  // A clue that has more cards out than were found gives the resting side something to look for:
+  // its bots mark the likeliest leftover too, in their own time.
+  botRest(room, team, now) {
+    const game = room.game; if (room.rest?.turn !== game.turnNo) room.rest = { turn: game.turnNo, at: now + ms(5000 + this.random() * 6000) };
+    if (room.rest.at === null || now < room.rest.at) return; room.rest.at = null;
+    const bots = this.guessers(room, team).filter(p => p.bot); if (!bots.length || this.guessers(room, team).length === bots.length) return;
+    const open = game.log.filter(e => e.team === team && e.word && typeof e.count === 'number' && e.picks.filter(i => game.key[i] === team).length < e.count).at(-1); if (!open) return;
+    const { list } = readings({ ...game, clue: open, log: [] }, lexicon(game.lang), team, bots[0].skill, this.random);
+    if (list[0]?.[1] >= 0.35) { this.marksOf(room, bots[0].id).add(list[0][0]); this.changed(room); }
+  }
+  // Marks made while the others played: remembered when the clue comes, and credited if one is right.
+  keepPlans(room) { room.planned = {}; for (const [id, set] of room.marks) if (room.players.find(p => p.id === id)?.team === room.game.turn) for (const tile of set) (room.planned[tile] ||= []).push(id); }
+  credit(room, tile, kind) { const r = room.game.revealed[tile]; if (kind === r.team && room.planned?.[tile]) r.planned = room.planned[tile]; }
   // The cards each guesser has marked. A team's marks go when its turn ends.
   marksOf(room, id) { if (!room.marks.has(id)) room.marks.set(id, new Set()); return room.marks.get(id); }
   tidyMarks(room) {
@@ -560,16 +583,17 @@ export class RoomHub {
   }
 
   // ---------- Play party matches ----------
-  // Members alternate teams in roster order. On a team with two or more people the first person
+  // Two people play on one side against house bots; more alternate teams in roster order. On a team with two or more people the first person
   // gives the clues; a person alone on a team guesses and a house bot gives clues for them.
   createParty(payload) {
     const room = this.newRoom('party', { timer: 'normal', lang: payload.options?.lang === 'en' ? 'en' : 'tr', skill: 'normal' });
     room.party = { match: payload.id, members: payload.players.map(p => p.id), forfeits: [], createdAt: this.now() };
+    const pair = payload.players.length === 2 && payload.players.every(m => !m.bot);
     payload.players.forEach((m, i) => {
-      const team = TEAMS[i % 2];
+      const team = pair && !m.bot ? 'orange' : TEAMS[i % 2];
       const p = m.bot ? this.bot(room, team, 'guesser', { skill: m.skill, house: false, id: m.id, name: m.name, color: m.color })
         : Object.assign(this.person({ name: m.name, color: m.color }), { id: m.id, team, role: 'guesser', name: cleanName(m.name, 'Player', 18) });
-      if (!m.bot) room.players.push(p);
+      if (!m.bot) { p.color = this.freeColor(room, p, p.color); room.players.push(p); }
     });
     for (const team of TEAMS) {
       const side = room.players.filter(p => p.team === team);
@@ -599,7 +623,9 @@ export class RoomHub {
     const forfeits = new Set(room.party.forfeits);
     const winners = game.winner ? room.players.filter(p => p.team === game.winner && room.party.members.includes(p.id) && !forfeits.has(p.id)).map(p => p.id) : [];
     const reason = game.reason === 'forfeit' || game.reason === 'abandoned' ? 'forfeit' : 'played';
-    return { winners, draw: !game.winner, reason, found: { orange: G.found(game, 'orange'), blue: G.found(game, 'blue') } };
+    // Play takes winners or a draw: when only bots won (two people side by side who lost to them, or
+    // a side whose people all left), nobody in the party beat anybody, so it is a draw.
+    return { winners, draw: !winners.length, reason, found: { orange: G.found(game, 'orange'), blue: G.found(game, 'blue') } };
   }
   // A member who leaves the party: a house bot plays their seat and they cannot win.
   forfeitParty(room, id) {
@@ -670,12 +696,12 @@ export class RoomHub {
       players: room.players.filter(p => !p.out).map(p => ({ id: p.id, name: p.name, color: p.color, team: p.team, role: p.role, bot: p.bot, house: Boolean(p.house), skill: p.bot ? p.skill : undefined, connected: p.connected, account: Boolean(p.account), standIn: Boolean(p.standIn) })),
       game: game && {
         cols: game.cols, lang: game.lang, words: game.words.map(w => lex.display[w]),
-        revealed: game.revealed.map((r, i) => (r ? { kind: game.key[i], by: r.by, team: r.team, turnNo: r.turnNo } : null)),
+        revealed: game.revealed.map((r, i) => (r ? { kind: game.key[i], by: r.by, team: r.team, turnNo: r.turnNo, planned: r.planned } : null)),
         key: showKey ? game.key : null, first: game.first, turn: game.turn, phase: game.phase, turnNo: game.turnNo,
         clue: game.clue && { word: upper(game.clue.word, game.lang), count: game.clue.count, by: game.clue.by, bot: game.clue.bot },
         guessesLeft: game.guessesLeft, picks: game.picks,
         log: game.log.map(e => ({ team: e.team, word: e.word ? upper(e.word, game.lang) : null, count: e.count, by: e.by, turnNo: e.turnNo, picks: e.picks, end: e.end || null, targets: game.phase === 'over' || (me.role === 'giver' && e.team === me.team) ? e.targets || [] : undefined })),
-        winner: game.winner, reason: game.reason, timer: game.timer,
+        winner: game.winner, reason: game.reason, timer: game.timer, clock: game.clock,
         remaining: game.deadline ? Math.max(0, game.deadline - now) : null,
         span: game.deadline ? game.span : null,
         left: { orange: G.left(game, 'orange'), blue: G.left(game, 'blue') }, total: { orange: G.total(game, 'orange'), blue: G.total(game, 'blue') },

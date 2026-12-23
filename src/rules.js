@@ -23,6 +23,9 @@ export const TIMERS = {
   normal: { clue: 60, first: 90, guess: 45, bonus: 15 },
   relaxed: { clue: 120, first: 180, guess: 90, bonus: 30 },
 };
+// With six people or more the clocks are shorter: more heads find a card sooner, and more people wait.
+const CROWD = { quick: { clue: 35, first: 60, guess: 25, bonus: 8 }, normal: { clue: 45, first: 70, guess: 35, bonus: 10 }, relaxed: { clue: 90, first: 140, guess: 70, bonus: 20 } };
+export const clockOf = (timer, people = 1) => (people >= 6 && CROWD[timer]) || TIMERS[timer] || null;
 export const SKILLS = ['easy', 'normal', 'hard'];
 export const MAX_PLAYERS = 10; // people in a room (bots fill the empty seats)
 export const MAX_TEAM = 5;
