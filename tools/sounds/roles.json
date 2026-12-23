@@ -1,0 +1,14 @@
+{
+ "chirp": {"brief": "One single short bird chirp or tweet from one small bird, close and clean, nearly no background: it plays each time a player puts a mark on a card, so it must be tiny and sweet (under 0.3 s).", "q": ["single chirp", "bird tweet single", "sparrow chirp close", "chick peep", "canary chirp"], "dur": [0.05, 15], "n": 7},
+ "card-lift": {"brief": "A stiff playing card or piece of cardboard being picked up or bent slowly off a table: a soft, dry paper sound.", "q": ["playing card pick up", "card slide table", "cardboard bend", "card draw"], "dur": [0.05, 10]},
+ "card-flip": {"brief": "A thick card turned over and slapped down flat on a table: one crisp snap with a little weight.", "q": ["card flip", "card slap table", "playing card snap", "card place table", "coaster on table"], "dur": [0.05, 10], "n": 8},
+ "coo": {"brief": "One short pigeon or dove coo, close, funny and indifferent.", "q": ["pigeon coo", "dove coo", "pigeon cooing close", "pigeon"], "dur": [0.3, 25], "n": 8},
+ "caw": {"brief": "One short crow or seagull or parrot squawk: mocking, for a mistake that helps the other team. Close and dry.", "q": ["crow caw single", "raven caw", "parrot squawk", "duck quack single"], "dur": [0.2, 15], "n": 7},
+ "cat": {"brief": "An angry cat: a yowl or a hiss with a growl, close, dramatic, about a second: the moment the whole game is lost.", "q": ["cat hiss", "angry cat", "cat yowl", "cat scream", "cat growl"], "dur": [0.3, 15], "n": 8},
+ "wings": {"brief": "A few beats of a pigeon's wings as it takes off, close and soft.", "q": ["pigeon wings flap", "bird wings flapping", "wing flap", "bird take off"], "dur": [0.2, 15], "n": 8},
+ "flock": {"brief": "Many birds taking off together: a rush of wings, no voices, two to four seconds.", "q": ["flock take off", "pigeons take off", "birds flock wings", "flock of birds flying"], "dur": [1, 40], "n": 8},
+ "bell": {"brief": "One bright, friendly hit of a small bell or a wooden mallet instrument (glockenspiel, kalimba, marimba): a clue has been given.", "q": ["glockenspiel single note", "marimba single note", "kalimba note", "desk bell"], "dur": [0.2, 8]},
+ "splat": {"brief": "A ripe tomato or soft fruit thrown at something: one short wet splat, comic, not disgusting.", "q": ["tomato splat", "fruit splat", "wet splat short"], "dur": [0.1, 8]},
+ "whoosh": {"brief": "A small thing thrown past: a very short light swish of air.", "q": ["swish short", "whoosh small", "throw whoosh"], "dur": [0.1, 5]},
+ "tick": {"brief": "One tick of a small wooden or mechanical clock, dry and soft.", "q": ["clock tick single", "wood tick", "metronome tick"], "dur": [0.03, 8]}
+}
