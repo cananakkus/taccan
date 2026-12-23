@@ -11,7 +11,7 @@ for (let i = 0; i < Number(n); i++) {
   const c = chooseClue(game, lex, 'orange', skill, random);
   const own = game.words.map((x, j) => j).filter(j => game.key[j] === 'orange');
   const word = j => lex.display[game.words[j]];
-  const bad = game.words.map((x, j) => j).filter(j => game.key[j] !== 'orange').map(j => `${word(j)}${game.key[j] === 'bomb' ? '☠' : game.key[j] === 'neutral' ? '·' : ''}`);
+  const bad = game.words.map((x, j) => j).filter(j => game.key[j] !== 'orange').map(j => `${word(j)}${game.key[j] === 'cat' ? '☠' : game.key[j] === 'neutral' ? '·' : ''}`);
   if (!c) { console.log(`${i + 1}. (no clue)  own: ${own.map(word).join(', ')}`); continue; }
   console.log(`${String(i + 1).padStart(2)}. ${upper(c.word, lang)} ${c.count} -> ${c.targets.map(word).join(', ')}   [own: ${own.map(word).join(', ')} | others: ${bad.join(', ')}]`);
 }

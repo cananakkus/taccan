@@ -37,7 +37,7 @@ async function cached(stage, prompt, call) {
   for (let attempt = 1; ; attempt++) {
     try {
       const text = await call(prompt);
-      const json = JSON.parse(text.replace(/^```(?:json)?\s*/m, '').replace(/```\s*$/m, '').trim());
+      const json = JSON.parse(text.slice(Math.max(0, text.indexOf('{')), text.lastIndexOf('}') + 1));
       await writeFile(file, JSON.stringify(json));
       return json;
     } catch (error) {
@@ -56,7 +56,7 @@ async function post(url, key, body) {
 const deepseek = prompt => post('https://api.deepseek.com/chat/completions', process.env.DEEPSEEK_API_KEY,
   { model: 'deepseek-flash', thinking: { type: 'disabled' }, response_format: { type: 'json_object' }, max_tokens: 16000, temperature: 0.4, messages: [{ role: 'user', content: prompt }] });
 const haiku = prompt => post('https://openrouter.ai/api/v1/chat/completions', process.env.OPENROUTER_API_KEY,
-  { model: 'anthropic/claude-haiku-5.5', reasoning: { effort: 'none' }, max_tokens: 8000, temperature: 0, messages: [{ role: 'user', content: prompt }] });
+  { model: 'anthropic/claude-haiku-5.5', reasoning: { effort: 'none' }, max_tokens: 12000, temperature: 0, messages: [{ role: 'user', content: prompt }] });
 async function pool(items, size, fn) {
   const out = new Array(items.length); let next = 0, done = 0;
   await Promise.all(Array.from({ length: size }, async () => {
@@ -109,10 +109,10 @@ const candidates = [...forward].map(([clue, links]) => ({ clue, n: links.size, s
   .filter(c => c.n >= 2 || c.max === 3).sort((a, b) => b.sum - a.sum || a.clue.localeCompare(b.clue)).slice(0, 5000).map(c => c.clue).sort();
 console.error(`reverse: ${candidates.length} candidate whispers`);
 const reverse = new Map();
-// A batch the model cut off is asked again in halves.
+// A batch that was cut off, or not answered in JSON, is asked again in halves.
 const merge = (a, b) => (a || b ? { ...(a || {}), ...(b || {}) } : null);
-const reverseOf = async list => (await cached('reverse', T.reverse(list), deepseek)) ?? (list.length > 5 ? merge(await reverseOf(list.slice(0, list.length >> 1)), await reverseOf(list.slice(list.length >> 1))) : null);
-const reverseBatches = await pool(chunks(candidates, 40), 8, reverseOf);
+const reverseOf = (stage, model) => async list => (await cached(stage, T.reverse(list), model)) ?? (list.length > 5 ? merge(await reverseOf(stage, model)(list.slice(0, list.length >> 1)), await reverseOf(stage, model)(list.slice(list.length >> 1))) : null);
+const reverseBatches = await pool(chunks(candidates, 40), 8, reverseOf('reverse', deepseek));
 for (const batch of reverseBatches) {
   if (!batch) continue;
   for (const [rawClue, picks] of Object.entries(batch)) {
@@ -130,7 +130,7 @@ console.error(`reverse: ${reverse.size} whispers rated`);
 // A second model lists the board words for every whisper with a clear link again: a bot must
 // know every risk (MAMMAL with PIG on the board), and one model alone misses some.
 const clear = [...reverse.keys()].filter(c => [...(forward.get(c) || new Map()).values(), ...reverse.get(c).values()].some(v => v >= 2));
-const reverse2 = await pool(chunks(clear, 40), 6, list => cached('reverse2', T.reverse(list), haiku));
+const reverse2 = await pool(chunks(clear, 40), 6, reverseOf('reverse2', haiku));
 let added = 0;
 for (const batch of reverse2) {
   if (!batch || typeof batch !== 'object') continue;
