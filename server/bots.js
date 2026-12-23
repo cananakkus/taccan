@@ -6,12 +6,15 @@
 import { other, UNLIMITED } from '../src/rules.js';
 import { clash } from '../src/words.js';
 
+// target: how clearly a clue must point at a card for it to count. The second card may be a looser
+// link (`second`) when nothing else on the board competes: that is where the fun clues are
+// (UNDERCOVER for DETECTIVE and MOLE).
 // easy: one word at a time, wide safety margins, sloppy listening;
 // hard: up to four words, tight but safe margins, careful listening that remembers.
 const SKILL = {
-  easy: { maxCount: 2, target: 0.67, margin: 0.25, noise: 0.16, spread: 0.6, listen: 0.12, recall: 0 },
-  normal: { maxCount: 3, target: 0.55, margin: 0.18, noise: 0.08, spread: 0.35, listen: 0.06, recall: 0.25 },
-  hard: { maxCount: 4, target: 0.5, margin: 0.15, noise: 0.03, spread: 0.2, listen: 0.03, recall: 0.5 },
+  easy: { maxCount: 2, target: 0.67, second: 0.6, margin: 0.25, noise: 0.16, spread: 0.6, listen: 0.12, recall: 0 },
+  normal: { maxCount: 3, target: 0.55, second: 0.44, margin: 0.15, noise: 0.08, spread: 0.35, listen: 0.06, recall: 0.25 },
+  hard: { maxCount: 4, target: 0.5, second: 0.44, margin: 0.12, noise: 0.03, spread: 0.2, listen: 0.03, recall: 0.5 },
 };
 const profile = skill => SKILL[skill] || SKILL.normal;
 const gauss = random => { let s = 0; for (let i = 0; i < 4; i++) s += random(); return (s - 2) / 1.15; };
@@ -24,7 +27,7 @@ export function chooseClue(game, lex, team, skill, random = Math.random) {
   if (!own.length) return null;
   const used = game.log.filter(e => e.word).map(e => e.word);
   const showing = open.map(i => game.words[i]);
-  const danger = { [other(team)]: 1, neutral: 0.75, cat: 1.6 };
+  const danger = { [other(team)]: 1, neutral: 0.65, cat: 1.6 };
   const candidates = new Set();
   for (const i of own) for (const clue of lex.byWord[game.words[i]]) candidates.add(clue);
   let best = null;
@@ -40,12 +43,12 @@ export function chooseClue(game, lex, team, skill, random = Math.random) {
     if (cat >= 0.3) continue;
     const scores = own.map(i => [i, lex.strength(clue, game.words[i])]).sort((a, b) => b[1] - a[1]);
     let count = 0;
-    while (count < p.maxCount && count < scores.length && scores[count][1] >= p.target && scores[count][1] - threat >= p.margin) count++;
+    while (count < p.maxCount && count < scores.length && scores[count][1] >= (count === 1 ? p.second : p.target) && scores[count][1] - threat >= p.margin) count++;
     if (!count) continue;
     const targets = scores.slice(0, count);
     const mean = targets.reduce((a, t) => a + t[1], 0) / count;
     // More words is better, but a crisp single beats a muddy pair at the lower levels.
-    const value = count + 0.8 * mean - 0.9 * threat + gauss(random) * p.spread;
+    const value = 1.15 * count + 0.8 * mean - 0.9 * threat + gauss(random) * p.spread;
     if (!best || value > best.value) best = { word: clue, count, targets: targets.map(t => t[0]), value };
   }
   if (best) return { word: best.word, count: best.count, targets: best.targets };
