@@ -10,7 +10,7 @@ const EXCLUDE = { tr: ['turuncu', 'mavi', 'tarafsız', 'bin', 'köşe', 'diz', '
 // Clues bots never give: spy-game vocabulary that belongs to another game's identity, English
 // words that slipped into the Turkish table, and words so vague that they point at half the list
 // (EŞYA for CROWN) or that nobody says.
-const UNSAID = { tr: ['casus', 'ajan', 'suikastçı', 'suikast', 'tetikçi', 'kod', 'şifre', 'zoo', 'popcorn', 'postal', 'browni', 'eşya', 'eğlence', 'taze', 'eski', 'mutluluk', 'muhtar', 'moda', 'laktoz', 'muhabir', 'ezme', 'kırılgan', 'konservatuar', 'memeli', 'dilim', 'sabah'], en: ['spy', 'spymaster', 'agent', 'operative', 'assassin', 'codename', 'codenames', 'hitman', 'dr', 'ai', 'et', 'attire', 'agrarian', 'anatomy', 'invertebrate', 'passenger'] };
+const UNSAID = { tr: ['casus', 'ajan', 'suikastçı', 'suikast', 'tetikçi', 'kod', 'şifre', 'zoo', 'popcorn', 'postal', 'browni', 'eşya', 'eğlence', 'taze', 'eski', 'mutluluk', 'muhtar', 'moda', 'laktoz', 'muhabir', 'ezme', 'kırılgan', 'konservatuar', 'memeli', 'dilim', 'sabah', 'masal'], en: ['spy', 'spymaster', 'agent', 'operative', 'assassin', 'codename', 'codenames', 'hitman', 'dr', 'ai', 'et', 'attire', 'agrarian', 'anatomy', 'invertebrate', 'passenger'] };
 
 export class Lexicon {
   constructor(data) {
