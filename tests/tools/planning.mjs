@@ -16,7 +16,7 @@ for (const lang of ['tr', 'en']) {
       t += 500; hub.step(); if (g.phase !== 'guess' || seen === g.turnNo) continue; seen = g.turnNo;
       const team = g.turn === 'orange' ? 'blue' : 'orange', e = g.log.filter(x => x.team === team && x.word && typeof x.count === 'number' && x.picks.filter(i => g.key[i] === team).length < x.count).at(-1);
       rests++; if (!e) continue; open++;
-      const { list } = readings({ ...g, clue: e, log: [] }, lexicon(lang), team, skill, random); if (!list.length) continue;
+      const { list } = readings({ ...g, clue: e, log: [] }, lexicon(lang), team, skill, `${team}`); if (!list.length) continue;
       if (g.key[list[0][0]] === team) right++; blind += left(g, team) / g.revealed.filter(x => !x).length;
     }
     hub.rooms.delete(room.code);

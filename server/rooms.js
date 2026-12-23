@@ -155,7 +155,7 @@ export class RoomHub {
     const first = this.random() < 0.5 ? 'orange' : 'blue';
     room.game = G.deal({ lex: lexicon(room.settings.lang), first, seed: room.seed ?? Math.floor(this.random() * 2 ** 32), timer: room.settings.timer, people: this.humans(room).filter(p => !p.out).length, now });
     room.seed = null;
-    room.phase = 'playing'; room.rematch.clear(); room.marks.clear(); room.marksTurn = 1; room.ready = {}; room.plan = null; room.planned = {}; room.rest = null; room.counted = false;
+    room.headSeed = null; room.phase = 'playing'; room.rematch.clear(); room.marks.clear(); room.marksTurn = 1; room.ready = {}; room.plan = null; room.planned = {}; room.rest = null; room.counted = false;
     this.changed(room);
   }
   // Shuffles the people in a lobby into two teams; on a team of two or more the first gives the clues.
@@ -490,27 +490,40 @@ export class RoomHub {
   cluePlan(room, team, actor, now) {
     const game = room.game, lex = lexicon(game.lang), skill = actor.skill || room.settings.skill;
     return [{ at: now + ms(3000 + this.random() * 2400), run: at => {
-      const choice = chooseClue(game, lex, team, skill, this.random);
+      const choice = chooseClue(game, lex, team, skill, this.random, this.head(room, actor));
       room.plan = null;
       if (choice) G.giveClue(game, { team, word: choice.word, count: choice.count, targets: choice.targets, by: actor.id, bot: true, now: at }), this.keepPlans(room);
       else G.skipClue(game, at);
       this.changed(room);
     } }];
   }
-  // How a bot guesses: it looks around, marks the card it likes, sometimes picks another one up
-  // first and puts it down again, then holds its card and turns it over.
+  // Every bot has a head of its own, the same all round long (server/bots.js). It never leaves the server.
+  head(room, actor) { room.headSeed ||= Math.floor(this.random() * 2 ** 32); return `${room.headSeed}:${actor.id || 'stand-in'}`; }
+  // How a bot guesses, so that people can see it think. Sure of its card: a look, and it turns it. Torn between two:
+  // it picks up one, puts it down, picks up the other, and says so. Not sure enough: it puts the card back and stops.
   guessPlan(room, team, actor, now) {
     const game = room.game, lex = lexicon(game.lang), skill = actor.skill || room.settings.skill, random = this.random;
-    const move = chooseGuess(game, lex, team, skill, random), by = actor.id, steps = [];
+    const move = chooseGuess(game, lex, team, skill, this.head(room, actor)), by = actor.id, steps = [];
     let at = now + ms(game.picks === 0 ? 1500 + random() * 900 : 1300 + random() * 700);
     const add = (wait, run) => { steps.push({ at, run }); at += ms(wait); };
     const show = msg => { for (const p of room.players) if (p.ws) this.send(p.ws, { from: by, ...msg }); };
-    if (move.tile === undefined) { add(0, t => { room.plan = null; G.pass(game, { team, now: t, force: true }); this.changed(room); }); return steps; }
-    const second = readings(game, lex, team, skill, random).list.map(x => x[0]).find(i => i !== move.tile);
+    const lift = (tile, hold) => { add(hold, () => show({ type: 'lift', tile, ms: hold + 250 })); add(350, () => show({ type: 'lift', tile: null })); };
+    const say = (line, tile) => { if (by) show({ type: 'say', line, text: null, tile, team: false }); };
+    if (move.tile === undefined) {
+      if (move.unsure) { if (move.about !== undefined) lift(move.about, 900); add(1100, () => say(random() < 0.6 ? 'stop' : 'risky', move.about ?? null)); }
+      add(0, t => { room.plan = null; G.pass(game, { team, now: t, force: true }); this.changed(room); }); return steps;
+    }
+    // Another bot of the team has its own opinion, and marks it.
     const helper = this.guessers(room, team).find(p => p.bot && p.id !== by);
-    if (second !== undefined) add(500 + random() * 500, () => show({ type: 'look', tile: second }));
-    add(700, () => { if (by) this.marksOf(room, by).add(move.tile); if (helper) this.marksOf(room, helper.id).add(random() < 0.7 || second === undefined ? move.tile : second); this.changed(room); });
-    if (second !== undefined && random() < 0.16) { add(650, () => show({ type: 'lift', tile: second, ms: 900 })); add(450, () => { show({ type: 'lift', tile: null }); if (random() < 0.6) show({ type: 'say', line: 'wait', text: null, tile: second, team: false }); }); }
+    const theirs = helper && readings(game, lex, team, helper.skill || skill, this.head(room, helper)).list[0];
+    const other = move.second ?? (theirs && theirs[1] >= 0.4 && theirs[0] !== move.tile && move.sure < 0.75 ? theirs[0] : undefined), mark = theirs && theirs[1] > 0.3 ? theirs[0] : move.tile;
+    if (other !== undefined) add(450 + random() * 300, () => show({ type: 'look', tile: other }));
+    add(600, () => { if (by) this.marksOf(room, by).add(move.tile); if (helper) this.marksOf(room, helper.id).add(mark); this.changed(room); });
+    if (other !== undefined) {
+      if (random() < 0.5) lift(move.tile, 800);
+      lift(other, 950);
+      if (random() < 0.6) add(500, () => say(random() < 0.5 ? 'wait' : 'risky', move.tile));
+    } else if (move.lost || move.sure < 0.3) add(700, () => say(move.lost ? 'lost' : 'risky', move.lost ? null : move.tile));
     add(750, () => show({ type: 'lift', tile: move.tile, ms: 750 }));
     add(0, t => { room.plan = null; const kind = G.pick(game, { team, tile: move.tile, by, now: t }); this.credit(room, move.tile, kind); this.settle(room); this.jeer(room, team, kind); this.changed(room); });
     return steps;
@@ -546,7 +559,7 @@ export class RoomHub {
     if (room.rest.at === null || now < room.rest.at) return; room.rest.at = null;
     const bots = this.guessers(room, team).filter(p => p.bot); if (!bots.length || this.guessers(room, team).length === bots.length) return;
     const open = game.log.filter(e => e.team === team && e.word && typeof e.count === 'number' && e.picks.filter(i => game.key[i] === team).length < e.count).at(-1); if (!open) return;
-    const { list } = readings({ ...game, clue: open, log: [] }, lexicon(game.lang), team, bots[0].skill, this.random);
+    const { list } = readings({ ...game, clue: open, log: [] }, lexicon(game.lang), team, bots[0].skill, this.head(room, bots[0]));
     if (list[0]?.[1] >= 0.35) { this.marksOf(room, bots[0].id).add(list[0][0]); this.changed(room); }
   }
   // Marks made while the others played: remembered when the clue comes, and credited if one is right.
@@ -572,12 +585,12 @@ export class RoomHub {
     bots.forEach((bot, i) => {
       if (room.help.at[i] === null || now < room.help.at[i]) return;
       room.help.at[i] = null;
-      const { list } = readings(game, lexicon(game.lang), team, bot.skill, this.random), marks = this.marksOf(room, bot.id);
+      const { list } = readings(game, lexicon(game.lang), team, bot.skill, this.head(room, bot)), marks = this.marksOf(room, bot.id);
       marks.clear();
       const need = typeof game.clue.count === 'number' && game.clue.count > 0 ? game.clue.count - game.picks : 1;
       if (need > 0) for (const [tile, score] of list.slice(0, Math.min(need, 3))) if (score >= 0.3) marks.add(tile);
       const top = list[0];
-      if (top && marks.size && this.random() < 0.35) this.tell(room, null, { type: 'say', from: bot.id, line: top[1] > 0.75 ? 'sure' : top[1] > 0.5 ? 'this' : 'risky', text: null, tile: top[0], team: false }, true);
+      if (top && marks.size && this.random() < (top[1] > 0.45 ? 0.35 : 0.7)) this.tell(room, null, { type: 'say', from: bot.id, line: top[1] > 0.75 ? 'sure' : top[1] > 0.5 ? 'this' : 'risky', text: null, tile: top[0], team: false }, true);
       this.changed(room);
     });
   }
