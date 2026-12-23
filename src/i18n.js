@@ -48,7 +48,7 @@ const EN = {
   orange: 'Orange', blue: 'Blue', neutral: 'Neutral card', cat: 'The black cat', orangeCard: 'Orange card', blueCard: 'Blue card',
   giver: 'Clue giver', guesser: 'Guesser', you: 'you', away: 'away', host: 'host', bot: 'bot',
   coach: 'Hold a card to turn it over.', coachTouch: 'A short tap only marks it.', coachMouse: 'A click only marks it; a marked card also turns with its button, or hold Enter.',
-  planned: '{name} saw it coming', planOpen: '{word} still has {n} cards out. Mark your guess: only your team sees it.', planOpen1: '{word} still has a card out. Mark your guess: only your team sees it.', nextClue: 'Your next clue', handOver: '{name} gives the clues',
+  planned: '{name} saw it coming', planOpen: '{word} still has {n} cards out. Mark your guess: only your team sees it.', planOpen1: '{word} still has a card out. Mark your guess: only your team sees it.', nextClue: 'Next clue', handOver: '{name} gives the clues',
   yourClue: 'Your clue', waitClue: '{name} is thinking of a clue', notClue: '{team} is waiting for a clue',
   starts: '{team} starts', saidOwn: 'Yes!', saidOwnOther: '{team} got it', saidNeutral: 'Neutral. Turn over.', saidOther: 'That one was {team}’s!', saidTime: 'Out of time', saidPass: '{team} stopped there', saidCat: 'The black cat!',
   holdHint: 'Hold a card to turn it over', holdHintMouse: 'Hold a card to turn it over. A click marks it.', mustPick: 'Turn over at least one card', morePicks: '{n} guesses left', lastPick: 'Last guess', anyPicks: 'As many as you like',

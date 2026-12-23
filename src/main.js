@@ -293,9 +293,9 @@ function paintSides() {
 }
 // A long name is set smaller until it fits, down to 10.5 px. All are read together, then written together.
 function fitNames(box) {
-  const names = [...box.querySelectorAll('.who > span')]; for (const el of names) el.style.fontSize = '';
+  const names = [...box.querySelectorAll('.who > span')]; for (const el of names) el.style.fontSize = el.style.letterSpacing = '';
   const small = names.map(el => [el, el.clientWidth, el.scrollWidth, parseFloat(getComputedStyle(el).fontSize)]).filter(([, have, need]) => have && need > have);
-  for (const [el, have, need, size] of small) el.style.fontSize = `${Math.max(10.5, Math.floor(size * have / (need + 1) * 4) / 4)}px`;
+  for (const [el, have, need, size] of small) { const fs = Math.floor(size * have / (need + 1) * 4) / 4; el.style.fontSize = `${Math.max(10.5, fs)}px`; if (fs < 10.5) el.style.letterSpacing = '-.045em'; }
 }
 const folk = team => view.players.filter(p => p.team === team).sort((a, b) => (b.role === 'giver') - (a.role === 'giver'));
 function who(p, g) {
