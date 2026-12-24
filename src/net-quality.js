@@ -75,7 +75,14 @@ export class NetQuality {
   }
 }
 
-const LEVEL_TEXT = {good: 'Good connection', fair: 'Fair connection', poor: 'Unstable connection', unknown: 'Measuring connection'};
+// The badge speaks the page's language (<html lang>): Turkish, or English for everything else.
+const TEXT = {
+  en: {good: 'Good connection', fair: 'Fair connection', poor: 'Unstable connection', unknown: 'Measuring connection', hint: 'Connection unstable',
+    jitter: 'jitter', late: 'Late bursts (last 30 s)', longest: 'longest', route: 'Route', waits: 'Your input reached the server late', smoothed: 'Packets are arriving late; motion is smoothed meanwhile.'},
+  tr: {good: 'Bağlantı iyi', fair: 'Bağlantı orta', poor: 'Bağlantı kararsız', unknown: 'Bağlantı ölçülüyor', hint: 'Bağlantı kararsız',
+    jitter: 'dalgalanma', late: 'Gecikmeler (son 30 sn)', longest: 'en uzunu', route: 'Yol', waits: 'Hamlelerin sunucuya geç ulaştı', smoothed: 'Veriler geç geliyor; hareket bu sırada yumuşatılıyor.'},
+};
+export const netText = (lang = globalThis.document?.documentElement?.lang) => /^tr\b/i.test(lang || '') ? TEXT.tr : TEXT.en;
 // A small signal-strength badge with the ping, in a corner of `parent`.
 // Bars count the level, so colour is never the only signal; hover (or tap)
 // shows the details. `place` positions it, e.g. {top: '8px', left: '8px'};
@@ -100,7 +107,7 @@ export function mountNetBadge(parent, quality, {place = {bottom: '8px', left: '8
   const badge = document.createElement('button');
   badge.type = 'button'; badge.className = 'net-badge'; badge.hidden = true; badge.tabIndex = -1;
   Object.assign(badge.style, place);
-  badge.innerHTML = '<svg viewBox="0 0 14 12" aria-hidden="true"><rect x="0" y="8" width="3.4" height="4" rx="1"/><rect x="5.3" y="4.5" width="3.4" height="7.5" rx="1"/><rect x="10.6" y="0" width="3.4" height="12" rx="1"/></svg><b></b><span class="net-hint" hidden>Connection unstable</span><span class="net-mark" aria-hidden="true">!</span>';
+  badge.innerHTML = '<svg viewBox="0 0 14 12" aria-hidden="true"><rect x="0" y="8" width="3.4" height="4" rx="1"/><rect x="5.3" y="4.5" width="3.4" height="7.5" rx="1"/><rect x="10.6" y="0" width="3.4" height="12" rx="1"/></svg><b></b><span class="net-hint" hidden></span><span class="net-mark" aria-hidden="true">!</span>';
   const details = document.createElement('div'); details.className = 'net-details'; details.hidden = true; details.setAttribute('role', 'tooltip');
   Object.assign(details.style, place.top !== undefined ? {top: `calc(${place.top} + 34px)`} : {bottom: `calc(${place.bottom} + 34px)`}, place.left !== undefined ? {left: place.left} : {right: place.right});
   parent.append(badge, details);
@@ -138,14 +145,14 @@ export function mountNetBadge(parent, quality, {place = {bottom: '8px', left: '8
     const s = quality.summary(now);
     if (s.unstable) hintUntil = now + 4000;
     const level = s.level, text = s.rtt === null ? '…' : `${s.rtt} ms`, showHint = on && now < hintUntil;
-    const route = routeLabel(currentRoute());
-    const key = `${on}|${level}|${text}|${showHint}|${s.jitter}|${s.stalls}|${s.waits}|${route}`;
+    const route = routeLabel(currentRoute()), t = netText(), sec = t === TEXT.tr ? 'sn' : 's';
+    const key = `${t.good}|${on}|${level}|${text}|${showHint}|${s.jitter}|${s.stalls}|${s.waits}|${route}`;
     if (key !== last) {
-      last = key; badge.hidden = !on; badge.dataset.level = level; ping.textContent = text; hint.hidden = !showHint;
+      last = key; badge.hidden = !on; badge.dataset.level = level; ping.textContent = text; hint.textContent = t.hint; hint.hidden = !showHint;
       const n = {good: 3, fair: 2, poor: 1, unknown: 0}[level]; bars.forEach((bar, i) => bar.classList.toggle('on', i < n));
-      const label = `${LEVEL_TEXT[level]}${s.rtt === null ? '' : `, ping ${s.rtt} ms`}`;
+      const label = `${t[level]}${s.rtt === null ? '' : `, ping ${s.rtt} ms`}`;
       badge.setAttribute('aria-label', label); badge.title = '';
-      details.innerHTML = `<strong>${LEVEL_TEXT[level]}</strong>Ping ${s.rtt ?? '–'} ms · jitter ${s.jitter} ms<br>Late bursts (last 30 s): ${s.stalls}${s.stalls ? `, longest ${s.longestStall} ms` : ''}${route ? `<br>Route: ${route}` : ''}${s.waits ? `<br>Your input reached the server late: ${(s.waits / 1000).toFixed(1)} s` : ''}${showHint ? '<br>Packets are arriving late; motion is smoothed meanwhile.' : ''}`;
+      details.innerHTML = `<strong>${t[level]}</strong>Ping ${s.rtt ?? '–'} ms · ${t.jitter} ${s.jitter} ms<br>${t.late}: ${s.stalls}${s.stalls ? `, ${t.longest} ${s.longestStall} ms` : ''}${route ? `<br>${t.route}: ${route}` : ''}${s.waits ? `<br>${t.waits}: ${(s.waits / 1000).toFixed(1)} ${sec}` : ''}${showHint ? `<br>${t.smoothed}` : ''}`;
     }
   };
   const timer = setInterval(paint, 250); timer.unref?.(); paint();
