@@ -67,7 +67,8 @@ Node 22.16 or newer (`node:sqlite`).
   `transport.js` are the copies every Play game shares.
 - `src/`: the page (vanilla JS + Vite). `src/rules.js`, `src/words.js` and `src/i18n.js` are
   shared with the server.
-- `public/art/`: the bird portraits and the cat, cut by `tools/art/cut.py` (how they were made is in
+- `public/art/birds` (large) and `public/art/cards` (small): the portraits and the cat, cut by `tools/art/cut.py`;
+  `src/portraits.js` says which side of a drawing must stand against an edge (how they were made is in
   `tools/art/prompts.md`). `src/sounds/`: the sounds, built by `tools/sounds/build.py` (sources and
   licences in `src/sounds/CREDITS.md`). `src/fonts/`: the two typefaces and their licences.
 - `tests/tools/`: people on sockets, a picture of every kind of moment (`look.mjs`) and how long
