@@ -137,3 +137,34 @@ test('a first attempt that never opens is replaced after 15 s (and never sooner)
   const dog = new Watchdog(), ws = sock(0);
   assert.deepEqual(run(dog, ws, 0, 15250), [['connect', 15250]]);
 });
+// A line that turns slow: every attempt used to get the same 1.2 s, so nobody whose opens went from
+// 50 ms to 1.6 s ever came back (Fightungen, ten browsers on a busy machine: five lost their seats).
+test('attempts that are cut off get longer, so a line that turned slow comes back', () => {
+  // Plays the page: each reconnect opens a new socket, which needs `takes` ms.
+  const back = (takes, limit = 40000) => {
+    const dog = new Watchdog(); let ws = sock(1), began = 0, tries = 0;
+    dog.tick(0, ws); dog.heard(0); ws = sock(3);
+    for (let t = 250; t <= limit; t += 250) {
+      if (ws.readyState === 0 && t - began >= takes) ws.readyState = 1;
+      const a = dog.tick(t, ws);
+      if (ws.readyState === 1) return { at: t, tries };
+      if (a === 'connect' || a === 'retry') { ws = sock(0); began = t; tries++; dog.ws = undefined; }
+    }
+    return null;
+  };
+  assert.ok(back(100).at <= 2000, 'a quick line is as quick as before');
+  for (const [takes, within] of [[1600, 5000], [2500, 9000], [4000, 11000], [8000, 20000]]) {
+    const got = back(takes);
+    assert.ok(got && got.at <= within, `an open of ${takes} ms: ${JSON.stringify(got)}`);
+  }
+});
+test('the longer time ends when a socket opens, and never passes eight times or 20 s', () => {
+  const dog = new Watchdog(); dog.tick(0, sock(1));
+  const limits = []; let t = 0;
+  for (let i = 0; i < 6; i++) { limits.push(dog.connectLimit()); const ws = sock(0); while (dog.tick(t += 250, ws) !== 'connect'); }
+  assert.deepEqual(limits, [1200, 2400, 4800, 9600, 9600, 9600]);
+  dog.tick(t += 250, sock(1));
+  assert.equal(dog.connectLimit(), 1200);
+  dog.openTook = 4000; dog.cut = 3;
+  assert.equal(dog.connectLimit(), 20000);
+});
