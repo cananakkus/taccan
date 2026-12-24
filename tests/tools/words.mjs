@@ -1,10 +1,11 @@
 // Puts every word of a list on the board, 25 at a time, in every size and state, and measures the
 // clear air on both sides of each word and its height. Needs a server on PORT.
-//   PLAYWRIGHT=.../index.mjs node tests/tools/words.mjs
+//   PLAYWRIGHT=.../index.mjs node tests/tools/words.mjs [desk,phone,...]
 import { readFileSync } from 'node:fs';
 const { chromium } = await import(process.env.PLAYWRIGHT || 'playwright');
 const PORT = process.env.PORT || 3961, b = await chromium.launch({ headless: true });
 const SIZES = { desk: [1440, 900], big: [1920, 1080], laptop: [1280, 640], tablet: [820, 1180], phone: [390, 844], narrow: [360, 640], land: [844, 390], landsmall: [667, 375] };
+for (const k of Object.keys(SIZES)) if (process.argv[2] && !process.argv[2].split(",").includes(k)) delete SIZES[k];
 let bad = 0;
 for (const lang of ['en', 'tr']) for (const [name, [width, height]] of Object.entries(SIZES)) {
   const c = await b.newContext({ viewport: { width, height }, hasTouch: width < 900, isMobile: width < 900 }), p = await c.newPage();

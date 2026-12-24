@@ -5,7 +5,7 @@ import { translator } from './i18n.js';
 import { fold, clash, isWord } from './words.js';
 import { Sound, pitchOf } from './sound.js';
 import { Voice } from './voice.js';
-import { bird, ICON, KEY, STICKER, portrait } from './art.js';
+import { bird, ICON, KEY, STICKER, portrait, small, large, stand } from './art.js';
 import { hover, clearFlyers, speech, toss, rays, makeRoom, resettle, toTray, ring, flock } from './fx.js';
 import { openGameSocket, preopenGameSocket, probeRoutes } from './net-route.js';
 import { watchSocket } from './net-watchdog.js';
@@ -259,7 +259,7 @@ $('netRetry').onclick = () => { $('netRetry').hidden = true; clearTimeout(slowTi
 
 // The portraits a board can show are fetched as it is dealt, so no card ever turns to an empty face.
 const loaded = new Set();
-function loadArt() { for (const kind of ['orange', 'blue', 'neutral', 'cat']) for (let n = 0; n < (kind === 'cat' ? 1 : 9); n++) { const url = portrait(kind, n); if (!loaded.has(url)) { loaded.add(url); const im = new Image(); im.decoding = 'async'; im.src = url; loaded[url] = im; } } }
+function loadArt() { for (const kind of ['orange', 'blue', 'neutral', 'cat']) for (let n = 0; n < (kind === 'cat' ? 1 : 9); n++) { const url = small(portrait(kind, n)); if (!loaded.has(url)) { loaded.add(url); const im = new Image(); im.decoding = 'async'; im.src = url; loaded[url] = im; } } }
 // Which picture each turned card carries. The first ones differ from round to round.
 function pics(g) {
   // The n-th card of a kind on the board gets the n-th picture, so no two on a board are alike.
@@ -280,14 +280,14 @@ function paintSides() {
     const side = team === 'orange' ? $('sideOrange') : $('sideBlue'), score = side.querySelector('.score');
     const got = order.filter(i => g.revealed[i]?.kind === team && !trayHold.has(i));
     const n = g.total[team] - got.length;
-    if (html(score, `<b>${n}</b><span class="name">${esc(t(team))}</span><small>${esc(t(n === 0 ? 'cardsNone' : n === 1 ? 'cardLeft' : 'cardsLeft', { n }))}</small><span class="tray">${Array.from({ length: g.total[team] }, (_, k) => (got[k] !== undefined ? `<i class="on" style="background-image:url(${list[got[k]]})"></i>` : '<i></i>')).join('')}</span>`)) { score.classList.remove('bump'); if (order.length) { void score.offsetWidth; score.classList.add('bump'); } }
+    if (html(score, `<b>${n}</b><span class="name">${esc(t(team))}</span><small>${esc(t(n === 0 ? 'cardsNone' : n === 1 ? 'cardLeft' : 'cardsLeft', { n }))}</small><span class="tray" style="--n:${g.total[team]}">${Array.from({ length: g.total[team] }, (_, k) => (got[k] !== undefined ? `<i class="on">${KEY[team]}</i>` : '<i></i>')).join('')}</span>`)) { score.classList.remove('bump'); if (order.length) { void score.offsetWidth; score.classList.add('bump'); } }
     score.setAttribute('aria-label', `${t(team)}: ${t('cardsLeft', { n })}`);
     const people = folk(team), box = side.querySelector('.folk'); box.classList.toggle('full', people.length > 3);
     if (html(box, people.map(p => who(p, g)).join(''))) fitNames(box);
     html(side.querySelector('.clues'), cluesHtml(team));
     // The last bird the team found keeps it company.
     const pet = side.querySelector('.mascot'), face = got.length ? list[got.at(-1)] : portrait(team, view.room.round * 2 + 7);
-    if (pet.__face !== face) { pet.__face = face; pet.style.backgroundImage = `url(${face})`; pet.classList.remove('new'); void pet.offsetWidth; pet.classList.add('new'); }
+    if (pet.__face !== face) { pet.__face = face; pet.style.backgroundImage = `url(${large(face)})`; pet.style.backgroundPositionX = stand(face); pet.classList.remove('new'); void pet.offsetWidth; pet.classList.add('new'); }
   }
   if (!$('cluesSheet').hidden) paintClues();
 }
@@ -304,11 +304,11 @@ const folk = team => view.players.filter(p => p.team === team).sort((a, b) => (b
 function who(p, g) {
   const acting = g && g.phase !== 'over' && !held && g.turn === p.team && p.role === (g.phase === 'clue' ? 'giver' : 'guesser');
   const ready = g && p.role === 'giver' && view.ready?.[p.team];
-  return `<button class="who${p.connected ? '' : ' off'}${p.id === me?.id ? ' me' : ''}${acting ? ' acting' : ''}${voice?.speaking.has(p.id) ? ' speaking' : ''}" data-p="${esc(p.id)}" title="${esc(p.name)}: ${esc(t(p.role === 'giver' ? 'giver' : 'guesser'))}${p.connected ? '' : `, ${esc(t('away'))}`}">${bird(p, lang)}<span>${esc(p.name)}</span>${p.role === 'giver' ? `<i class="job">${ICON.giver}</i>` : ''}${ready ? `<em class="set">${esc(t('clueReady'))}</em>` : ''}</button>`;
+  return `<button class="who${p.connected ? '' : ' off'}${p.id === me?.id ? ' me' : ''}${acting ? ' acting' : ''}${p.role === 'giver' ? ' giver' : ''}${ready ? ' ready' : ''}${voice?.speaking.has(p.id) ? ' speaking' : ''}" data-p="${esc(p.id)}" title="${esc(p.name)}: ${esc(t(p.role === 'giver' ? 'giver' : 'guesser'))}${ready ? `, ${esc(t('clueReady'))}` : ''}${p.connected ? '' : `, ${esc(t('away'))}`}">${bird(p, lang)}<span>${esc(p.name)}</span>${p.role === 'giver' ? `<i class="job">${ready ? ICON.giverReady : ICON.giver}</i>` : ''}</button>`;
 }
 function cluesHtml(team, bare = false) {
   const g = view.game, list = g.log.map((e, k) => ({ ...e, k })).filter(e => e.team === team);
-  if (!list.length) return `<h4>${esc(t('noClues'))}</h4>`;
+  if (!list.length) return bare ? `<h4>${esc(t('noClues'))}</h4>` : '';
   return `${bare ? '' : `<h4>${esc(t('cluesSoFar'))}</h4>`}${list.reverse().map(e => {
     if (!e.word) return `<div class="clue-line done"><small>${esc(t('noClue'))}</small></div>`;
     const found = e.picks.filter(i => g.revealed[i]?.kind === team).length, n = typeof e.count === 'number' ? e.count : found;
@@ -401,20 +401,20 @@ function paintBoard() {
     for (const [name, on] of Object.entries(state)) card.classList.toggle(name, on);
     for (const kind of ['orange', 'blue', 'neutral', 'cat']) card.classList.toggle(`k-${kind}`, k === kind);
     if (card.__kind !== (k || '')) { card.__kind = k || ''; card.querySelector('.key').innerHTML = k ? KEY[k] : ''; }
-    const kind = r?.kind || ''; if (card.__back !== kind) { card.__back = kind; const back = card.querySelector('.back'); back.className = `face back ${kind}`; if (kind) back.firstChild.style.backgroundImage = `url(${art[i]})`; }
+    const kind = r?.kind || ''; if (card.__back !== kind) { card.__back = kind; const back = card.querySelector('.back'); back.className = `face back ${kind}`; if (kind) { back.firstChild.style.backgroundImage = `url(${small(art[i])})`; back.firstChild.style.backgroundPositionX = stand(art[i]); } }
     const perch = card.querySelector('.perch'); if (html(perch, ids.map(playerById).filter(Boolean).map(p => bird(p, lang)).join(''))) { const was = perch.__ids || []; [...perch.children].forEach((el, n) => { if (!was.includes(ids[n])) el.classList.add('new'); }); perch.__ids = ids; } perch.classList.toggle('many', ids.length > 3);
     card.setAttribute('aria-label', `${g.words[i]}${r ? `, ${t(r.kind === 'orange' ? 'orangeCard' : r.kind === 'blue' ? 'blueCard' : r.kind)}` : k ? `, ${t(k === 'orange' ? 'orangeCard' : k === 'blue' ? 'blueCard' : k)}` : ''}${ids.length ? `. ${ids.map(id => playerById(id)?.name).join(', ')}` : ''}`);
   });
 }
 // Words are as tall as the cards allow; a long word is drawn narrower, like a condensed poster
-// letter, and then smaller, but never less than two thirds of the shortest one's height. `side` is the clear air left and right.
-const ruler = document.createElement('canvas').getContext('2d'), NARROW = 0.56;
+// letter, and then smaller, but never less than four fifths of the shortest one's height, so a board reads as one set. `side` is the clear air left and right.
+const ruler = document.createElement('canvas').getContext('2d'), NARROW = 0.62;
 function fitWords() {
   const g = view?.game, first = cards()[0]; if (!g || !first) return;
   const W = first.offsetWidth, h = first.offsetHeight, side = Math.max(8.5, W * 0.085), w = W - 2 * side; if (w <= 0) return;
   ruler.font = '400 100px "Murmur Poster"';
   const widths = g.words.map(x => ruler.measureText(x).width / 100 + [...x].length * 0.015), least = w / (Math.max(...widths) * NARROW);
-  const tall = Math.min(h * 0.44, least * 1.5, 58);
+  const tall = Math.min(h * 0.44, least * 1.25, 58);
   $('board').style.setProperty('--key', `${Math.max(11, Math.min(24, h * 0.23)).toFixed(1)}px`); // the small bird of the key, above the word
   [...cards()].forEach((card, i) => { const fs = Math.min(tall, w / (widths[i] * NARROW)); card.style.setProperty('--fs', fs.toFixed(1)); card.style.setProperty('--sx', Math.min(1, w / (widths[i] * fs)).toFixed(3)); });
 }
@@ -510,7 +510,7 @@ function turnFx(i, g, s) {
     trayHold.add(i); const done = () => { trayHold.delete(i); if (view?.game) paintSides(); };
     setTimeout(() => {
       const side = $(r.kind === 'orange' ? 'sideOrange' : 'sideBlue'), slot = [...side.querySelectorAll('.tray i')].find(x => !x.classList.contains('on'));
-      if (slot && view?.game && screen() === 'game') toTray(card, slot, pics(view.game)[i], done); else done();
+      if (slot && view?.game && screen() === 'game') toTray(card, slot, small(pics(view.game)[i]), done); else done();
     }, 760);
   }
   if (mine) try { navigator.vibrate?.(own ? 25 : [20, 40, 20]); } catch {}
@@ -535,6 +535,8 @@ const draft = {
   clear() { this.targets.clear(); this.count = null; this.chosen = false; this.open = false; $('clueInput').value = ''; },
 };
 const draftOpen = () => Boolean(me?.role === 'giver' && !(view?.ready?.mine && !draft.open));
+// The same line the styles draw: an upright phone or tablet, a phone on its side, a small window.
+const compact = matchMedia('(max-width: 760px), (max-height: 520px), (max-width: 1100px) and (orientation: portrait)');
 function paintDock() {
   const g = view.game, over = g.phase === 'over', giver = me?.role === 'giver', busy = view.room.phase === 'playing', dock = $('dock');
   for (const i of draft.targets) if (g.revealed[i]) draft.targets.delete(i);
@@ -560,7 +562,7 @@ function paintDock() {
   over1.hidden = pick === null; if (pick !== null) over1.textContent = held1?.auto ? t('putDown') : t('turnOver', { word: g.words[pick] });
   $('endTurn').hidden = !can || g.picks === 0; setText('endTurn', 'endGuessing');
   row.hidden = over || (!hint && pick === null);
-  const phone = innerWidth < 761 || innerHeight < 521; if (giver && phone && !armed) row.hidden = row.hidden || showForm;
+  const phone = compact.matches; if (giver && phone && !armed) row.hidden = row.hidden || showForm;
   paintTalk(over, giver, g);
   paintCoach(can && !learned && !armed && !typing);
   paintResult(over && !held);
@@ -575,7 +577,7 @@ function paintCoach(show) {
   $('talkRow').hidden = true;   // in its place, so the board keeps its size
 }
 function paintTalk(over, giver, g) {
-  const mayThrow = over || !giver || g.turn !== me.team, mayTalk = over || !giver, row = $('talkRow'), phone = innerWidth < 761 || innerHeight < 521;
+  const mayThrow = over || !giver || g.turn !== me.team, mayTalk = over || !giver, row = $('talkRow'), phone = compact.matches;
   row.hidden = (!mayThrow && !mayTalk) || (giver && !over && phone && !armed && !stickersOpen && draftOpen());
   const toggle = $('throwToggle'); html(toggle, STICKER.tomato); toggle.title = t('throwIt'); toggle.setAttribute('aria-label', t('throwIt')); toggle.classList.toggle('on', stickersOpen); toggle.hidden = !mayThrow;
   const talk = $('talkToggle'); html(talk, typing ? ICON.close : ICON.talk); talk.title = t('say'); talk.setAttribute('aria-label', t('say')); if (!mayTalk) { talk.style.display = 'none'; $('sayForm').style.display = 'none'; } else { talk.style.display = ''; $('sayForm').style.display = ''; }
@@ -656,8 +658,8 @@ function onResult(e) {
 
 // ---------- Home and lobby ----------
 function paintHome() {
-  const put = (id, kind, list) => html($(id), list.map(([n, x, w, flip]) => `<img src="${portrait(kind, n)}" alt="" style="${flip ? 'right' : 'left'}:${x}%;width:${w}%" />`).join(''));
-  put('homeOrange', 'orange', [[4, 2, 62], [2, 56, 46]]); put('homeBlue', 'blue', [[5, 2, 62, 1], [6, 58, 42, 1]]);
+  // The two that shout at each other. Each stands against its own edge of the page.
+  html($('homeOrange'), `<img src="${large('orange-4')}" alt="" />`); html($('homeBlue'), `<img src="${large('blue-5')}" alt="" />`);
 }
 function paintLobby() {
   const room = view.room, host = room.host === me?.id;
@@ -666,10 +668,10 @@ function paintLobby() {
   for (const team of TEAMS) {
     const people = view.players.filter(p => p.team === team), giver = people.find(p => p.role === 'giver'), rest = people.filter(p => p.role === 'guesser');
     const mayHand = () => giver && (host || giver.id === me?.id);
-    const row = p => `<div class="who${p.connected ? '' : ' off'}${p.id === me?.id ? ' me' : ''}">${bird(p, lang)}<span>${esc(p.name)}</span>${p.id === room.host ? `<small>${esc(t('host'))}</small>` : p.connected ? '' : `<small>${esc(t('away'))}</small>`}${p.role === 'giver' ? `<i class="job">${ICON.giver}</i>` : mayHand() ? `<button class="hand" data-hand="${esc(p.id)}" title="${esc(t('handOver', { name: p.name }))}" aria-label="${esc(t('handOver', { name: p.name }))}">${ICON.giver}</button>` : ''}</div>`;
-    const canGuess = !(me?.team === team && me.role === 'guesser') && people.length < MAX_TEAM;
+    const row = p => `<div class="who${p.role === 'giver' ? ' giver' : ''}${p.connected ? '' : ' off'}${p.id === me?.id ? ' me' : ''}">${bird(p, lang)}<span>${esc(p.name)}</span>${p.id === room.host ? `<small>${esc(t('host'))}</small>` : p.connected ? '' : `<small>${esc(t('away'))}</small>`}${p.role === 'giver' ? `<i class="job">${ICON.giver}</i>` : mayHand() ? `<button class="hand" data-hand="${esc(p.id)}" title="${esc(t('handOver', { name: p.name }))}" aria-label="${esc(t('handOver', { name: p.name }))}">${ICON.giver}</button>` : ''}</div>`;
+    const pet = portrait(team, team === 'orange' ? 4 : 2), canGuess = !(me?.team === team && me.role === 'guesser') && people.length < MAX_TEAM;
 
-    html($(team === 'orange' ? 'lobbyOrange' : 'lobbyBlue'), `<h2>${esc(t(team))}</h2>${giver ? row(giver) : `<button class="seat" data-team="${team}" data-role="giver">${esc(t('sitGive'))}</button>`}${rest.map(row).join('')}${canGuess ? `<button class="seat" data-team="${team}" data-role="guesser">${esc(t(me?.team === team ? 'iGuess' : 'sitGuess'))}</button>` : ''}<span class="mascot" style="background-image:url(${portrait(team, team === 'orange' ? 4 : 2)})"></span>`);
+    html($(team === 'orange' ? 'lobbyOrange' : 'lobbyBlue'), `<h2>${esc(t(team))}</h2>${giver ? row(giver) : `<button class="seat" data-team="${team}" data-role="giver">${esc(t('sitGive'))}</button>`}${rest.map(row).join('')}${canGuess ? `<button class="seat" data-team="${team}" data-role="guesser">${esc(t(me?.team === team ? 'iGuess' : 'sitGuess'))}</button>` : ''}<span class="mascot" style="background-image:url(${large(pet)});background-position-x:${stand(pet)}"></span>`);
   }
   html($('roomSettings'), `${settingsHtml(room.settings, !host, true)}${host && view.players.length > 3 ? `<button class="btn" data-act="shuffle">${esc(t('shuffle'))}</button>` : ''}`);
   $('startButton').hidden = !host; setText('startButton', 'start');

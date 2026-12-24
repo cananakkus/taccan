@@ -1,6 +1,7 @@
 // Everything drawn in the page: the players' birds, icons, and the things people throw.
 // The portraits on the turned cards are pictures (public/art, made by tools/art/cut.py).
 import { COLORS } from './rules.js';
+import { ENDS } from './portraits.js';
 
 export const INK = '#1d1622';
 // Each of the ten colours has its own crest, so two birds differ in shape as well.
@@ -33,8 +34,9 @@ export const ICON = {
   finger: '<svg viewBox="0 0 24 28" aria-hidden="true"><path d="M8 27c-2-4-6-8-6-11 0-2 3-2 5 1V4a2.300 2.300 0 0 1 4.600 0v7l7 1.600c2 .500 3 2 2.700 4L20 27z" fill="#fff6e4" stroke="#1d1622" stroke-width="2" stroke-linejoin="round"/></svg>',
   cursor: '<svg viewBox="0 0 24 28" aria-hidden="true"><path d="M5 2l15 14-7 .600L17 25l-4 2-4-8.500L5 23z" fill="#fff6e4" stroke="#1d1622" stroke-width="2" stroke-linejoin="round"/></svg>',
   talk: line('<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/>'), up: line('<path d="M12 19V5M6 11l6-6 6 6"/>'),
-  // the clue giver's mark: a speech bubble with a word in it
-  giver: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2.5 2.5 0 0 1 2.5 2.5v8A2.5 2.5 0 0 1 20 17h-8l-6 5v-5H4a2.5 2.5 0 0 1-2.5-2.5v-8A2.5 2.5 0 0 1 4 4z" fill="currentColor"/><path d="M6.5 10.5h11" stroke="#fff6e4" stroke-width="2.6" stroke-linecap="round"/></svg>',
+  // the clue giver's mark: a speech bubble with a word in it, or with a tick once the next clue is ready
+  giverReady: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2.5 2.5 0 0 1 2.5 2.5v8A2.5 2.5 0 0 1 20 17h-8l-6 5v-5H4a2.5 2.5 0 0 1-2.5-2.5v-8A2.5 2.5 0 0 1 4 4z" fill="currentColor"/><path d="M7.5 10.5l3 3 6-6" fill="none" stroke="var(--hole, #fff6e4)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  giver: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2.5 2.5 0 0 1 2.5 2.5v8A2.5 2.5 0 0 1 20 17h-8l-6 5v-5H4a2.5 2.5 0 0 1-2.5-2.5v-8A2.5 2.5 0 0 1 4 4z" fill="currentColor"/><path d="M6.5 10.5h11" stroke="var(--hole, #fff6e4)" stroke-width="2.6" stroke-linecap="round"/></svg>',
 };
 
 // Small heads for the clue giver's key: an orange bird, a blue bird, a pigeon's egg, the cat.
@@ -56,4 +58,7 @@ export const STICKER = {
   zzz: S(`<g font-family="Murmur Poster" fill="#fff6e4" stroke="${INK}" stroke-width="3" paint-order="stroke"><text x="4" y="42" font-size="24">Z</text><text x="19" y="29" font-size="20">Z</text><text x="32" y="17" font-size="16">Z</text></g>`),
 };
 // Which portrait a turned card shows: the n-th card of its kind on the board, so all differ.
-export const portrait = (kind, n) => (kind === 'cat' ? 'art/cat.webp' : `art/${kind}-${n % 9}.webp`);
+export const portrait = (kind, n) => (kind === 'cat' ? 'cat' : `${kind}-${n % 9}`);
+export const small = name => `art/cards/${name}.webp`, large = name => `art/birds/${name}.webp`;
+// Where a portrait stands: a side on which its drawing ends in a straight line goes against the edge.
+export const stand = name => ({ l: 'left', r: 'right' }[ENDS[name]] || 'center');

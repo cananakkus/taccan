@@ -62,15 +62,19 @@ setInterval(() => {
 }, 200);
 const remarks = but => [...speaking.values()].filter(o => o !== but && o.isConnected).map(o => { const l = parseFloat(o.style.left), t = parseFloat(o.style.top); return { l: l - 3, t: t - 3, r: l + o.offsetWidth + 3, b: t + o.offsetHeight + 3 }; });
 function settle(el, words = inPlay()) {
-  const at = centre(el.anchor), avoid = [...words]; let best = null; el.style.left = el.style.top = '0px';
-  avoid.push(...remarks(el));
+  // The birds that sit on the marked cards stay in sight too, where there is room for that.
+  const birds = [...document.querySelectorAll('#board .perch .bird')].map(b => box(b, -2));
+  return place(el, [...words, ...remarks(el), ...birds], 130) || place(el, [...words, ...remarks(el)]) || (el.remove(), false);
+}
+function place(el, avoid, reach = Infinity) {
+  const at = centre(el.anchor); let best = null; el.style.left = el.style.top = '0px';
   // Broad and low fits between two rows of words where a square bubble would not.
   for (const [wide, small] of [[210, 0], [300, 0], [210, 1], [340, 1]]) {
     el.classList.toggle('small', Boolean(small)); el.style.maxWidth = `${Math.min(wide, innerWidth - 12)}px`;
     const w = el.offsetWidth, h = el.offsetHeight, spot = nearest(w, h, at, avoid, 8);
     if (spot && (!best || spot.d + small * 14 < best.d)) best = { ...spot, d: spot.d + small * 14, w, wide, small };
   }
-  if (!best) { el.remove(); return false; }
+  if (!best || best.d > reach) return false;
   el.classList.toggle('small', Boolean(best.small)); el.style.maxWidth = `${Math.min(best.wide, innerWidth - 12)}px`;
   el.classList.toggle('under', !best.above); el.classList.toggle('far', best.d > 150);
   el.style.left = `${best.x}px`; el.style.top = `${best.y}px`; el.style.setProperty('--tail', `${Math.min(best.w - 26, Math.max(10, at.x - best.x - 6))}px`);

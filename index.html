@@ -86,7 +86,7 @@ html.wl-js #about.wl-about:not(:target){display:none}
     </section>
 
     <section class="game" id="game" hidden>
-      <div class="side orange" id="sideOrange"><button class="score" data-team="orange"></button><div class="folk"></div><div class="clues"></div><div class="mascot" aria-hidden="true"></div></div>
+      <div class="side orange" id="sideOrange"><span class="mark" aria-hidden="true">Murmur</span><button class="score" data-team="orange"></button><div class="folk"></div><div class="clues"></div><div class="mascot" aria-hidden="true"></div></div>
       <div class="mid">
         <div class="banner" id="banner" aria-live="polite"></div>
         <div class="board" id="board" role="grid"></div>
@@ -106,7 +106,7 @@ html.wl-js #about.wl-about:not(:target){display:none}
     <nav class="tools"><button class="round" id="voiceButton" hidden></button><button class="round" id="soundButton"></button><button class="round" id="helpButton"></button><button class="round" id="menuButton"></button></nav>
     <canvas id="flock" aria-hidden="true" hidden></canvas>
     <div class="air" id="air" aria-hidden="true"></div>
-    <div class="catastrophe" id="catastrophe" aria-hidden="true" hidden><img src="art/cat.webp" alt="" /><b></b></div>
+    <div class="catastrophe" id="catastrophe" aria-hidden="true" hidden><img src="art/birds/cat.webp" alt="" /><b></b></div>
     <div class="net" id="net" hidden><i></i><span id="netText"></span><button class="btn" id="netRetry" hidden></button></div>
     <div class="toast" id="toast" role="status" hidden></div>
   </div>
@@ -122,7 +122,7 @@ html.wl-js #about.wl-about:not(:target){display:none}
   </div></aside>
   <aside class="sheet" id="cluesSheet" hidden><div class="paper"><header><h2 id="cluesTitle"></h2><button class="round" id="closeClues"></button></header><div class="two"><div class="clues orange"></div><div class="clues blue"></div></div></div></aside>
   <dialog class="sheet" id="helpDialog"><div class="paper"><header><h2 id="helpTitle"></h2><button class="round" id="closeHelp"></button></header>
-    <div class="legend" aria-hidden="true"><img src="art/orange-6.webp" alt="" /><img src="art/blue-6.webp" alt="" /><img src="art/neutral-0.webp" alt="" /><img src="art/cat.webp" alt="" /></div>
+    <div class="legend" aria-hidden="true"><img src="art/cards/orange-6.webp" alt="" /><img src="art/cards/blue-2.webp" alt="" /><img src="art/cards/neutral-0.webp" alt="" /><img src="art/cards/cat.webp" alt="" /></div>
     <div id="helpBody"></div><p class="keys" id="keysHelp"></p><button class="btn main big" id="gotIt"></button></div></dialog>
   <div id="voiceAudio" hidden></div>
   <script src="/account/client.js" defer></script>
